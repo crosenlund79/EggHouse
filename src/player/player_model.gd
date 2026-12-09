@@ -25,6 +25,14 @@ var _eyes: Array[Node3D] = []
 var walk_amount := 0.0
 var push_amount := 0.0
 var listen_amount := 0.0
+var carry_amount := 0.0
+## Short full-body actions set by the gardener: "", "pet", "wave", "work",
+## "tumble". action_amount blends them in and out.
+var action := ""
+var action_amount := 0.0
+## Held items are parented here (in front of the chest).
+var hand_anchor: Node3D
+var _dizzy: Node3D
 var phase := 0.0
 var _t := 0.0
 var _blink := 3.0
@@ -85,6 +93,14 @@ func build() -> void:
 		ek.add_blob(MeshKit.xf_at(Vector3(0.008, 0.012, 0.012)), Vector3(0.007, 0.007, 0.004), Color(1, 1, 1), 0, 0.0)
 		_mesh(eye, ek, mat)
 		_eyes.append(eye)
+	hand_anchor = _pivot(torso, "Hands", Vector3(0, 0.12, 0.42))
+	_dizzy = _pivot(head, "Dizzy", Vector3(0, 0.62, 0))
+	var dk := MeshKit.new()
+	for i in 4:
+		var a := TAU * i / 4.0
+		dk.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.28, 0, sin(a) * 0.28)), Vector3(0.05, 0.05, 0.05), Color(1.0, 0.86, 0.3), 0, 0.0)
+	_mesh(_dizzy, dk, Materials.emissive())
+	_dizzy.visible = false
 	# arms
 	arm_l = _arm(torso, -1.0, mat)
 	arm_r = _arm(torso, 1.0, mat)
@@ -137,9 +153,17 @@ func look_at_point(p: Vector3, enabled: bool) -> void:
 	_has_look = enabled
 
 
-func animate(delta: float, speed: float, pushing: bool, listening: bool) -> bool:
+func set_dizzy(on: bool) -> void:
+	_dizzy.visible = on
+
+
+func animate(delta: float, speed: float, pushing: bool, listening: bool, carrying := false) -> bool:
 	## Returns true when a foot touches the ground this frame (for footsteps).
 	_t += delta
+	carry_amount = move_toward(carry_amount, 1.0 if carrying and not pushing else 0.0, delta * 5.0)
+	action_amount = move_toward(action_amount, 1.0 if action != "" else 0.0, delta * 5.0)
+	if _dizzy.visible:
+		_dizzy.rotation.y += delta * 5.0
 	walk_amount = move_toward(walk_amount, clampf(speed / 2.4, 0.0, 1.0), delta * 4.0)
 	push_amount = move_toward(push_amount, 1.0 if pushing else 0.0, delta * 4.0)
 	listen_amount = move_toward(listen_amount, 1.0 if listening else 0.0, delta * 3.0)
@@ -168,6 +192,31 @@ func animate(delta: float, speed: float, pushing: bool, listening: bool) -> bool
 	arm_r.rotation.x = swing + reach - 0.2 * listen_amount
 	arm_l.rotation.z = -0.08 - breath * 0.02 + 0.25 * push_amount
 	arm_r.rotation.z = 0.08 + breath * 0.02 - 0.25 * push_amount
+	# carrying something: both arms forward, cradling it
+	var c := carry_amount * (1.0 - action_amount)
+	arm_l.rotation.x = lerpf(arm_l.rotation.x, -1.05 + swing * 0.2, c)
+	arm_r.rotation.x = lerpf(arm_r.rotation.x, -1.05 - swing * 0.2, c)
+	arm_l.rotation.z = lerpf(arm_l.rotation.z, 0.35, c)
+	arm_r.rotation.z = lerpf(arm_r.rotation.z, -0.35, c)
+	var a := action_amount
+	match action:
+		"pet":
+			torso.rotation.x = lerpf(torso.rotation.x, 0.45, a)
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, -1.25 + sin(_t * 7.0) * 0.25, a)
+			arm_r.rotation.z = lerpf(arm_r.rotation.z, -0.15, a)
+		"wave":
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, -0.2, a)
+			arm_r.rotation.z = lerpf(arm_r.rotation.z, 2.5 + sin(_t * 9.0) * 0.35, a)
+			head.rotation.x = lerpf(head.rotation.x, -0.25, a)
+		"work":
+			torso.rotation.x = lerpf(torso.rotation.x, 0.3, a)
+			arm_l.rotation.x = lerpf(arm_l.rotation.x, -1.1 + sin(_t * 9.0) * 0.45, a)
+			arm_r.rotation.x = lerpf(arm_r.rotation.x, -1.1 - sin(_t * 9.0) * 0.45, a)
+		"tumble":
+			arm_l.rotation.z = lerpf(arm_l.rotation.z, -2.4 + sin(_t * 14.0) * 0.4, a)
+			arm_r.rotation.z = lerpf(arm_r.rotation.z, 2.4 - sin(_t * 14.0) * 0.4, a)
+			leg_l.rotation.x = lerpf(leg_l.rotation.x, sin(_t * 16.0) * 0.8, a)
+			leg_r.rotation.x = lerpf(leg_r.rotation.x, -sin(_t * 16.0) * 0.8, a)
 	# head: gentle look-around, follow the egg when close
 	var look_yaw := sin(_t * 0.4) * 0.15 * (1.0 - w)
 	var look_pitch := 0.0

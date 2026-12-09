@@ -16,7 +16,8 @@ func build() -> void:
 	_build_top()
 	_build_sides()
 	_build_paths()
-	_build_boundary()
+	# Milestone 002: no invisible boundary - the gardener and the egg can
+	# fall off the edge (see FallRecovery).
 
 
 func _grass_color(x: float, z: float) -> Color:
@@ -266,29 +267,3 @@ func _build_paths() -> void:
 	cmi.name = "Cobbles"
 	cmi.mesh = cob.commit(Materials.world())
 	add_child(cmi)
-
-
-func _build_boundary() -> void:
-	## Invisible wall just inside the island edge, so neither the egg nor the
-	## gardener can ever leave the diorama.
-	var faces := PackedVector3Array()
-	var inset := 0.7
-	for s in SEGMENTS:
-		var a0 := TAU * float(s) / SEGMENTS
-		var a1 := TAU * float(s + 1) / SEGMENTS
-		var p0 := Vector3(cos(a0), 0, sin(a0)) * (L.edge_radius(a0) - inset)
-		var p1 := Vector3(cos(a1), 0, sin(a1)) * (L.edge_radius(a1) - inset)
-		var lo := Vector3(0, -2.0, 0)
-		var hi := Vector3(0, 4.0, 0)
-		faces.append_array([p0 + lo, p1 + lo, p1 + hi, p0 + lo, p1 + hi, p0 + hi])
-	var body := StaticBody3D.new()
-	body.name = "SafetyRim"
-	body.collision_layer = 16
-	body.collision_mask = 0
-	var shape := ConcavePolygonShape3D.new()
-	shape.backface_collision = true
-	shape.set_faces(faces)
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	body.add_child(cs)
-	add_child(body)

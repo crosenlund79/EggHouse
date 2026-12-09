@@ -395,7 +395,7 @@ static func greenhouse(fader: OcclusionFader) -> Node3D:
 			beams._add_vertex(c2, s.cross(axis), Color.WHITE, Vector2(1, 1))
 			beams._add_vertex(d2, s.cross(axis), Color.WHITE, Vector2(0, 1))
 			beams.indices.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
-	U.mesh_node(root, beams, Materials.sunbeam(), "SunShafts", false)
+	U.mesh_node(root, beams, Materials.sunbeam(), "SunShafts", false).add_to_group("high_only")
 	# warm lights
 	var warm := OmniLight3D.new()
 	warm.position = Vector3(0, 2.2, -0.2)
@@ -450,6 +450,7 @@ static func _pot_plant(k: MeshKit, top: Vector3, rng: RandomNumberGenerator) -> 
 static func _dust_motes(center: Vector3, extents: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.name = "DustMotes"
+	p.add_to_group("high_only")
 	p.position = center
 	p.amount = 60
 	p.lifetime = 8.0

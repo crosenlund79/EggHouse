@@ -1,0 +1,496 @@
+class_name LifeCycle
+extends Node
+## Acquire egg -> incubate -> hatch -> nurture/train -> grow -> release ->
+## another egg. Owns the egg or the creature of the current cycle, the
+## upbringing score and the keeper's saved progress, and runs the hatching
+## and farewell sequences. Gardeners are passed in, never assumed.
+
+signal phase_changed(phase: String)
+signal message(text: String, seconds: float)
+signal egg_changed(egg: Egg)
+signal creature_changed(creature: Creature)
+signal summary_ready(result: Dictionary)
+
+const L := preload("res://src/world/layout.gd")
+
+var phase := "egg"
+var egg: Egg
+var creature: Creature
+var upbringing := Upbringing.new()
+var progress := KeeperProgress.new()
+var next_species := ""
+var cycle := 0
+var resolver: AssetResolver
+var diorama: Diorama
+var homestead: Homestead
+var nav: NavGrid
+var cam: OrbitCamera
+var fader: OcclusionFader
+var players: Array = []
+var world: Node3D
+var music: AudioStreamPlayer
+var _bell_armed := 0.0
+var _rng := RandomNumberGenerator.new()
+var _growth_rate_sum := 0.0
+var _growth_time := 0.0
+var _last_result := {}
+
+
+func setup(w: Node3D, res: AssetResolver, dio: Diorama, home: Homestead, grid: NavGrid, camera: OrbitCamera, occl: OcclusionFader, gardeners: Array, progress_path := KeeperProgress.PATH) -> void:
+	world = w
+	resolver = res
+	diorama = dio
+	homestead = home
+	nav = grid
+	cam = camera
+	fader = occl
+	players = gardeners
+	_rng.randomize()
+	progress = KeeperProgress.new(progress_path)
+	progress.load_progress()
+	music = AudioStreamPlayer.new()
+	music.volume_db = -6.0
+	add_child(music)
+	# the farewell bell under the entrance arch
+	Interactable.attach(homestead, L.BELL + Vector3(0.6, L.height_at(0.6, L.BELL.z), -0.5), 1.9, _bell_action, _bell_use, 2.3)
+	for p in players:
+		p.fell_off.connect(_on_fall)
+
+
+# --- the egg ------------------------------------------------------------------
+func start_egg(delivered: bool) -> void:
+	cycle += 1
+	upbringing = Upbringing.new()
+	upbringing.started_msec = Time.get_ticks_msec()
+	_growth_rate_sum = 0.0
+	_growth_time = 0.0
+	egg = Egg.new()
+	egg.setup(resolver, mini(progress.rank_index(), Egg.PALETTES.size() - 1) if cycle > 1 else 0)
+	egg.species_id = next_species if next_species != "" else Species.random_id(_rng)
+	next_species = ""
+	var start := L.EGG_START
+	egg.position = Vector3(start.x, L.height_at(start.x, start.z) + Egg.RADIUS + 0.05, start.z)
+	egg.rotation = Vector3(0, 0.5, PI * 0.5)
+	egg.zones = diorama.zones
+	egg.ice_bath = diorama.ice_bath
+	diorama.ice_bath.egg = egg
+	world.add_child(egg)
+	egg.recovery.avoid.assign(players)
+	egg.fell_off.connect(_on_fall)
+	Interactable.attach(egg, Vector3.ZERO, Egg.RADIUS + 1.1, _egg_action, _egg_use, 1.25)
+	for p in players:
+		p.egg = egg
+	if delivered:
+		egg.recovery.deliver(Vector3(L.PLAZA.x + 0.8, 9.0, L.PLAZA.z + 0.6))
+		message.emit("A new mysterious egg floats down from the sky!", 4.0)
+	_set_phase("egg")
+	egg_changed.emit(egg)
+
+
+func _egg_action(player: Node) -> String:
+	if phase != "egg":
+		return ""
+	var held: Dictionary = player.held
+	if Items.is_food(held):
+		return "Tuck %s against the shell" % Items.label(held)
+	return ""
+
+
+func _egg_use(player: Node) -> void:
+	var held: Dictionary = player.held
+	if not Items.is_food(held):
+		return
+	var amount := Balance.EGG_MEAL_NUTRITION if held.get("kind", "") == "meal" else Balance.EGG_RAW_VEG_NUTRITION
+	player.clear_held()
+	player.play_action("pet", 1.0)
+	egg.feed(amount)
+	message.emit("The shell soaks up the goodness. (Nourishment +%d%%)" % int(amount * 100.0), 2.5)
+
+
+func _process(delta: float) -> void:
+	_bell_armed = maxf(0.0, _bell_armed - delta)
+	match phase:
+		"egg":
+			if egg:
+				var near := false
+				for p in players:
+					if p.global_position.distance_to(egg.global_position) < 4.0:
+						near = true
+				egg.attention = near
+				if egg.incubation.is_complete() and not egg.recovery.is_busy():
+					_hatch()
+		"creature":
+			if creature:
+				var sim := Balance.scaled(delta)
+				_growth_rate_sum += (0.45 + 0.85 * creature.needs.wellbeing()) / 1.3 * sim
+				_growth_time += sim
+
+
+func _set_phase(p: String) -> void:
+	phase = p
+	phase_changed.emit(p)
+
+
+# --- hatching -----------------------------------------------------------------
+func _hatch() -> void:
+	_set_phase("hatching")
+	upbringing.set_factor("incubation", egg.incubation.average_care())
+	for p in players:
+		p.egg = null
+	egg.freeze = true
+	cam.follow = egg
+	cam.secondary = null
+	cam.distance = 7.5
+	message.emit("Something is happening… the egg is hatching!", 3.5)
+	var tw := create_tween()
+	tw.tween_property(egg, "hatch_shake", 1.0, 3.2)
+	for i in 5:
+		get_tree().create_timer(0.4 + i * 0.6).timeout.connect(func() -> void:
+			if egg:
+				egg.play_sound("hatch_crack", 0.9 + i * 0.08))
+	await get_tree().create_timer(3.6).timeout
+	var pos := egg.global_position
+	var hue := 0.0
+	if egg.shell_material():
+		hue = float(egg.shell_material().get_shader_parameter("hue_shift"))
+	_burst(pos, hue)
+	egg.queue_free()
+	egg = null
+	egg_changed.emit(null)
+	var used := []
+	for e in progress.album:
+		used.append(e.get("name", ""))
+	var sp := _species_for_hatch()
+	var nm := Species.random_name(_rng, used)
+	creature = Creature.new()
+	world.add_child(creature)
+	creature.setup(sp, nm, "", _rng.randi() % 100000, resolver, nav, homestead)
+	creature.global_position = Vector3(pos.x, L.height_at(pos.x, pos.z), pos.z)
+	creature.scripted = true
+	creature.model.pose = "happy"
+	_shell_cap(creature, hue)
+	creature.voice("happy", 2.0)
+	creature.show_emote("heart", 3.0)
+	cam.follow = creature
+	cam.distance = 5.5
+	creature_changed.emit(creature)
+	var info := Species.info(sp)
+	message.emit("It's a %s! Say hello to %s." % [info["name"], nm], 5.0)
+	await get_tree().create_timer(2.6).timeout
+	message.emit("%s seems %s. %s" % [nm, _trait_words(creature.mind.trait_name), info["blurb"]], 6.0)
+	await get_tree().create_timer(2.4).timeout
+	if creature:
+		creature.scripted = false
+		creature.state = "idle"
+	if players.size() > 0:
+		cam.follow = players[0]
+	cam.secondary = creature
+	cam.distance = 14.0
+	_set_phase("creature")
+
+
+func _species_for_hatch() -> String:
+	return egg.species_id if egg and egg.species_id != "" else Species.random_id(_rng)
+
+
+func _trait_words(t: String) -> String:
+	return {"playful": "very playful", "lazy": "wonderfully lazy", "mischievous": "a little mischievous", "timid": "rather timid"}.get(t, t)
+
+
+func _burst(pos: Vector3, hue: float) -> void:
+	var shell_col := Color.from_hsv(fposmod(0.12 + hue, 1.0), 0.18, 0.98)
+	for kind in ["shards", "confetti"]:
+		var p := GPUParticles3D.new()
+		p.one_shot = true
+		p.explosiveness = 0.95
+		p.amount = 26 if kind == "shards" else 60
+		p.lifetime = 2.2 if kind == "shards" else 3.0
+		var pm := ParticleProcessMaterial.new()
+		pm.direction = Vector3(0, 1, 0)
+		pm.spread = 75.0 if kind == "shards" else 50.0
+		pm.initial_velocity_min = 2.5
+		pm.initial_velocity_max = 5.5
+		pm.gravity = Vector3(0, -9.0 if kind == "shards" else -2.0, 0)
+		pm.angular_velocity_min = -360.0
+		pm.angular_velocity_max = 360.0
+		pm.damping_min = 0.0 if kind == "shards" else 1.5
+		pm.damping_max = 0.5 if kind == "shards" else 2.5
+		pm.collision_mode = ParticleProcessMaterial.COLLISION_RIGID if kind == "shards" else ParticleProcessMaterial.COLLISION_DISABLED
+		if kind == "confetti":
+			var g := Gradient.new()
+			g.colors = PackedColorArray([Color(0.98, 0.5, 0.55), Color(0.98, 0.85, 0.4), Color(0.5, 0.8, 0.95), Color(0.65, 0.9, 0.55), Color(0.85, 0.65, 0.98)])
+			g.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+			var gt := GradientTexture1D.new()
+			gt.gradient = g
+			pm.color_initial_ramp = gt
+		p.process_material = pm
+		var mesh: Mesh
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		if kind == "shards":
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.16, 0.03, 0.12)
+			mat.albedo_color = shell_col
+			mesh = bm
+		else:
+			var qm := QuadMesh.new()
+			qm.size = Vector2(0.08, 0.05)
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mesh = qm
+		mesh.surface_set_material(0, mat)
+		p.draw_pass_1 = mesh
+		p.position = pos + Vector3(0, 0.4, 0)
+		world.add_child(p)
+		p.emitting = true
+		get_tree().create_timer(4.0).timeout.connect(p.queue_free)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.85, 0.55)
+	light.light_energy = 4.0
+	light.omni_range = 5.0
+	light.position = pos + Vector3(0, 0.8, 0)
+	world.add_child(light)
+	var tw := light.create_tween()
+	tw.tween_property(light, "light_energy", 0.0, 1.2)
+	tw.tween_callback(light.queue_free)
+	_play2d("hatch_burst", 0.0)
+	get_tree().create_timer(0.5).timeout.connect(func() -> void: _play2d("fanfare", -4.0))
+
+
+func _shell_cap(c: Creature, hue: float) -> void:
+	var k := MeshKit.new()
+	k.jitter = 0.02
+	var prof := []
+	for i in 7:
+		var a := lerpf(0.0, PI * 0.5, float(i) / 6.0)
+		prof.append(Vector2(cos(a) * 0.22 + 0.001, sin(a) * 0.2))
+	var col := Color.from_hsv(fposmod(0.12 + hue, 1.0), 0.15, 0.98)
+	k.add_lathe(Transform3D(), prof, 14, col, Callable(), false, true)
+	# zig-zag rim
+	for i in 10:
+		var a := TAU * i / 10.0
+		k.add_tri(Transform3D(), Vector3(cos(a) * 0.22, 0, sin(a) * 0.22), Vector3(cos(a + 0.31) * 0.22, -0.07, sin(a + 0.31) * 0.22), Vector3(cos(a + 0.62) * 0.22, 0, sin(a + 0.62) * 0.22), col)
+	var mi := MeshInstance3D.new()
+	mi.mesh = k.commit(Materials.world())
+	mi.name = "ShellCap"
+	mi.rotation.z = 0.25
+	var top := 0.42 if c.species_id == "fluffle" else (0.22 if c.species_id == "snootle" else 0.4)
+	mi.position = Vector3(0, top, 0)
+	c.model.head.add_child(mi)
+	# the cap falls off after a while
+	get_tree().create_timer(45.0).timeout.connect(func() -> void:
+		if is_instance_valid(mi):
+			mi.queue_free())
+
+
+func _play2d(sound: String, db: float) -> void:
+	var s := resolver.get_audio(sound) if resolver else null
+	if s == null:
+		return
+	var a := AudioStreamPlayer.new()
+	a.stream = s
+	a.volume_db = db
+	add_child(a)
+	a.finished.connect(a.queue_free)
+	a.play()
+
+
+func _on_fall(who: String) -> void:
+	if phase in ["summary"]:
+		return
+	var penalty := upbringing.record_fall(who)
+	var text := "Whoops! The egg took a tumble. (-%d upbringing points)" if who == "egg" else "Whoaaa! Off the edge… (-%d upbringing points)"
+	message.emit(text % penalty, 3.5)
+
+
+# --- farewell -------------------------------------------------------------------
+func can_release() -> bool:
+	return phase == "creature" and creature != null and creature.stage() >= 3
+
+
+func _bell_action(_player: Node) -> String:
+	if phase != "creature" or creature == null:
+		return ""
+	if not can_release():
+		return "(the farewell bell: ring it once %s is fully grown)" % creature.creature_name
+	if _bell_armed > 0.0:
+		return "Ring again to say goodbye to %s" % creature.creature_name
+	return "Ring the farewell bell"
+
+
+func _bell_use(player: Node) -> void:
+	if not can_release():
+		return
+	_ring_bell()
+	if _bell_armed > 0.0:
+		_bell_armed = 0.0
+		start_farewell(player)
+	else:
+		_bell_armed = 6.0
+		message.emit("%s is all grown up. Ring the bell again to call the balloon and say goodbye. (Or wait, and keep caring for it.)" % creature.creature_name, 6.0)
+
+
+func _ring_bell() -> void:
+	_play2d("bell", -2.0)
+	var b := homestead.bell
+	var tw := b.create_tween()
+	tw.tween_property(b, "rotation:z", 0.45, 0.15)
+	tw.tween_property(b, "rotation:z", -0.35, 0.3)
+	tw.tween_property(b, "rotation:z", 0.2, 0.3)
+	tw.tween_property(b, "rotation:z", 0.0, 0.4)
+
+
+func start_farewell(by: Node3D) -> void:
+	if creature == null or phase != "creature":
+		return
+	_set_phase("farewell")
+	var c := creature
+	c.scripted = true
+	var f := c.summary()
+	upbringing.set_factor("wellbeing", c.needs.average_wellbeing())
+	upbringing.set_factor("happiness", c.needs.average_happy())
+	upbringing.set_factor("trust", c.needs.trust)
+	upbringing.set_factor("manners", c.mind.manners())
+	upbringing.set_factor("growth", _growth_rate_sum / _growth_time if _growth_time > 0.0 else 0.6)
+	var spot := Vector3(L.PLAZA.x - 0.5, 0, L.PLAZA.z + 0.5)
+	var bpos := spot + Vector3(clampf(c.radius() * 1.5 + 1.6, 2.0, 5.0), 0, -0.4)
+	bpos.y = L.height_at(bpos.x, bpos.z)
+	c.script_walk_to(spot, 1.0)
+	message.emit("A balloon is coming for %s…" % c.creature_name, 4.0)
+	cam.follow = c
+	cam.secondary = null
+	cam.distance = clampf(9.0 + c.height() * 2.2, 10.0, 24.0)
+	cam.pitch = deg_to_rad(28.0)
+	# the gardeners come to the plaza and wave
+	for p in players:
+		p.frozen = true
+	var balloon := Balloon.new()
+	world.add_child(balloon)
+	balloon.build(c.radius(), c.height(), resolver)
+	balloon.global_position = bpos + Vector3(0, 26.0, 0)
+	balloon.burn(2.0)
+	var tw := balloon.create_tween()
+	tw.tween_property(balloon, "global_position", bpos, 6.0).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+	await tw.finished
+	_play2d("fall_land", -8.0)
+	await get_tree().create_timer(0.6).timeout
+	# the creature climbs aboard
+	var wait := 0.0
+	while c.is_walking() and wait < 6.0:
+		await get_tree().process_frame
+		wait += get_process_delta_time()
+	c.model.pose = "happy"
+	c.voice("happy", -2.0)
+	await get_tree().create_timer(1.2).timeout
+	c.grounded = false
+	var hop := c.create_tween()
+	var aboard := balloon.basket_floor()
+	var mid := c.global_position.lerp(aboard, 0.5) + Vector3(0, 1.2 + c.height() * 0.3, 0)
+	hop.tween_property(c, "global_position", mid, 0.45).set_ease(Tween.EASE_OUT)
+	hop.tween_property(c, "global_position", aboard, 0.4).set_ease(Tween.EASE_IN)
+	await hop.finished
+	c.reparent(balloon)
+	_play2d("stomp_shake", -6.0)
+	# looks back at the gardener, tears and a whimper
+	var watcher: Node3D = by if is_instance_valid(by) else (players[0] if players.size() > 0 else null)
+	if watcher:
+		var to := watcher.global_position - c.global_position
+		c.rotation.y = atan2(to.x, to.z) - balloon.rotation.y
+		watcher.face_towards(c.global_position)
+		watcher.play_action("wave", 9.0)
+	c.model.pose = "sad"
+	c.model.cry(true)
+	await get_tree().create_timer(0.8).timeout
+	c.voice("whimper", 0.0)
+	message.emit("%s looks back at you one last time." % c.creature_name, 4.5)
+	if resolver:
+		music.stream = resolver.get_audio("farewell_music")
+		music.play()
+	await get_tree().create_timer(3.2).timeout
+	c.voice("whimper", -3.0)
+	balloon.burn(2.5)
+	var drift := Vector3(-18.0, 0.0, 26.0).rotated(Vector3.UP, _rng.randf_range(-0.5, 0.5))
+	var up := balloon.create_tween()
+	up.tween_property(balloon, "global_position", balloon.global_position + Vector3(0, 9.0, 0) + drift * 0.15, 5.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	up.tween_property(balloon, "global_position", balloon.global_position + Vector3(0, 22.0, 0) + drift, 12.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	var anchor := Node3D.new()
+	world.add_child(anchor)
+	cam.follow = anchor
+	var t := 0.0
+	while t < 17.0:
+		anchor.global_position = L.PLAZA.lerp(balloon.global_position, 0.55)
+		if int(t * 10.0) % 40 == 0:
+			balloon.burn(1.0)
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	c.model.cry(false)
+	message.emit("Goodbye, %s. Safe travels!" % c.creature_name, 4.0)
+	await get_tree().create_timer(2.5).timeout
+	balloon.queue_free()
+	anchor.queue_free()
+	creature = null
+	creature_changed.emit(null)
+	for p in players:
+		p.frozen = false
+	if players.size() > 0:
+		cam.follow = players[0]
+	cam.distance = 14.0
+	cam.pitch = deg_to_rad(42.0)
+	_finish(f)
+
+
+func _finish(f: Dictionary) -> void:
+	var total := upbringing.total()
+	var gained := total
+	var before_rank := progress.rank_name()
+	progress.add_points(gained)
+	progress.record({"name": f["name"], "species": f["species"], "trait": f["trait"], "score": total, "stars": upbringing.stars(), "cycle": cycle})
+	progress.save_progress()
+	_last_result = {
+		"name": f["name"], "species": f["species"], "species_name": Species.display_name(f["species"]), "trait": f["trait"],
+		"total": total, "stars": upbringing.stars(), "breakdown": upbringing.breakdown(), "falls": upbringing.falls.size(),
+		"fall_penalty": upbringing.fall_penalty(), "points": progress.points, "gained": gained,
+		"rank": progress.rank_name(), "rank_up": progress.rank_name() != before_rank, "next_rank_at": progress.next_rank_at(),
+		"album": progress.album.size(),
+	}
+	_set_phase("summary")
+	summary_ready.emit(_last_result)
+
+
+## From the summary panel: always available, whatever the score.
+func request_new_egg() -> void:
+	if phase != "summary" and phase != "creature":
+		return
+	if music.playing:
+		var tw := music.create_tween()
+		tw.tween_property(music, "volume_db", -40.0, 2.0)
+		tw.tween_callback(func() -> void:
+			music.stop()
+			music.volume_db = -6.0)
+	homestead.reset_for_new_egg()
+	start_egg(true)
+
+
+func last_result() -> Dictionary:
+	return _last_result
+
+
+# --- dev helpers ----------------------------------------------------------------
+func dev_complete_incubation() -> void:
+	if egg and phase == "egg":
+		egg.incubation.progress = 1.0
+
+
+func dev_skip_to_full_growth() -> void:
+	if creature:
+		creature.set_growth(maxf(creature.growth, Balance.STAGE_FULL + 0.01))
+
+
+func dev_advance_stage() -> void:
+	if creature == null:
+		return
+	var marks := [Balance.STAGE_JUVENILE, Balance.STAGE_ADULT, Balance.STAGE_FULL, 1.0]
+	for m in marks:
+		if creature.growth < m - 0.001:
+			creature.set_growth(m + 0.001)
+			return

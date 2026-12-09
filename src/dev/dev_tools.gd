@@ -139,7 +139,117 @@ func _tour() -> void:
 		await get_tree().physics_frame
 	await _shot("10_pushing.png")
 	main.player.intent_move = Vector3.ZERO
+	main.set_process(true)
+	await _tour_life()
 	get_tree().quit()
+
+
+## Milestone 002: incubation, hatching, life stages, farewell, summary, menu.
+func _tour_life() -> void:
+	var L := DioramaLayout
+	var life: LifeCycle = main.life
+	var pl: Player = main.player
+	# a warm, fed egg in the nest with the egg card and a prompt
+	_place_egg(L.NEST, 31.0)
+	main.egg.incubation.progress = 0.58
+	main.egg.incubation.nutrition = 0.4
+	pl.global_position = L.NEST + Vector3(-1.5, 0.05, -1.0)
+	pl.take({"kind": "veg", "veg": "carrot"})
+	await _wait(1.5)
+	pl.face_towards(main.egg.global_position)
+	main.hud.visible = true
+	_view(L.NEST + Vector3(-0.5, 0.4, -0.3), 7.5, -40.0, 34.0)
+	await _wait(1.5)
+	await _shot("12_egg_card_and_prompt.png")
+	pl.drop_item(main.homestead.items_root())
+	# nearly there: cracks
+	main.egg.incubation.progress = 0.97
+	await _wait(1.0)
+	_view(main.egg.global_position + Vector3(0, 0.5, 0), 5.6, -35.0, 30.0)
+	main.hud.visible = false
+	await _wait(1.5)
+	await _shot("13_cracking_egg.png")
+	# hatching
+	life.next_species = "fluffle"
+	life.dev_complete_incubation()
+	var t := 0.0
+	while life.phase == "egg" and t < 5.0:
+		await _wait(0.1)
+		t += 0.1
+	_view(L.NEST + Vector3(0, 0.5, 0), 5.5, -30.0, 24.0)
+	await _wait(3.6)
+	await _shot("14_hatching.png")
+	t = 0.0
+	while life.phase != "creature" and t < 15.0:
+		await _wait(0.2)
+		t += 0.2
+	var c: Creature = life.creature
+	if c == null:
+		print("tour: no creature")
+		return
+	c.scripted = true
+	await _wait(1.0)
+	main.hud.visible = true
+	_view(c.global_position + Vector3(0, 0.3, 0), 3.6, -25.0, 20.0)
+	await _wait(1.5)
+	await _shot("15_hatchling.png")
+	main.hud.visible = false
+	# the kitchen and the bowl
+	pl.global_position = L.KITCHEN + Vector3(1.4, 0.05, 0.6)
+	pl.take(Items.cook(["carrot", "lettuce"]))
+	_view(L.KITCHEN + Vector3(0.6, 0.6, 0.3), 6.0, 60.0, 30.0)
+	await _wait(1.5)
+	await _shot("16_kitchen.png")
+	pl.drop_item(main.homestead.items_root())
+	main.homestead.bowl.set_food({"kind": "veg", "veg": "lettuce"})
+	main.homestead.trough.fill(1.0)
+	c.global_position = main.homestead.bowl.approach_point(L.NEST)
+	c.script_pose("eat")
+	pl.global_position = L.BOWL + Vector3(-1.6, 0.05, -1.0)
+	_view(L.BOWL + Vector3(0, 0.3, 0.6), 5.0, -20.0, 28.0)
+	await _wait(1.5)
+	await _shot("17_bowl_and_trough.png")
+	# life stages, next to the cottage for scale
+	var stage_names := ["18_juvenile.png", "19_adult.png", "20_fully_grown.png"]
+	for i in 3:
+		life.dev_advance_stage()
+		c.global_position = Vector3(-4.2, 0, 1.6)
+		c.script_pose("happy" if i < 2 else "idle")
+		pl.global_position = Vector3(-2.6, 0.05, 2.4)
+		pl.face_towards(c.global_position)
+		await _wait(1.0)
+		_view(c.global_position + Vector3(0.6, c.height() * 0.45, 0), 5.0 + c.height() * 2.2, -20.0, 22.0)
+		await _wait(2.0)
+		await _shot(stage_names[i])
+	# farewell
+	c.scripted = false
+	life.start_farewell(pl)
+	_view(Vector3(0, 1.5, 1.0), 16.0, -20.0, 26.0)
+	t = 0.0
+	while life.phase == "farewell" and t < 70.0:
+		await _wait(0.5)
+		t += 0.5
+		if is_equal_approx(t, 15.0):
+			await _shot("21_balloon_farewell.png")
+		if is_equal_approx(t, 21.0):
+			_view(Vector3(0, 5.0, 1.0), 22.0, -20.0, 18.0)
+		if is_equal_approx(t, 24.0):
+			await _shot("22_floating_away.png")
+	main.hud.visible = true
+	await _wait(1.0)
+	await _shot("23_summary.png")
+	# a new egg drops in
+	main.summary.visible = false
+	life.request_new_egg()
+	_view(Vector3(0, 2.0, 1.0), 13.0, -20.0, 24.0)
+	await _wait(1.8)
+	await _shot("24_new_egg_parachute.png")
+	# settings menu
+	main.menu.open()
+	main.menu.show_page("settings")
+	await _wait(0.5)
+	await _shot("25_settings_menu.png")
+	main.menu.close()
 
 
 # ------------------------------------------------------------ autoplay bot

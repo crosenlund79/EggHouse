@@ -27,7 +27,40 @@ const ICE_CHUTE_RECT := Rect2(8.3, 2.0, 2.4, 2.0)
 const ICE_FLOOR := -0.62
 const ICE_WATER := -0.2
 const EGG_START := Vector3(1.2, 0.0, 1.9)
+# Egg handling assistance (Milestone 002). Guides funnel a pushed egg
+# through entrances: [entry point, inward direction, capture half-width].
+const EGG_GUIDES := [
+	[Vector2(8.2, -4.1), Vector2(0.0, -1.0), 1.0],       # greenhouse doors
+	[Vector2(4.23, 4.79), Vector2(0.628, 0.778), 1.0],   # nest opening
+	[Vector2(8.3, 3.0), Vector2(1.0, 0.0), 1.0],         # ice-bath slipway
+]
+# Where a released egg settles gently when it stops near a station.
+const EGG_REST_SPOTS := [Vector2(8.2, -6.1), Vector2(5.2, 6.0), Vector2(12.1, 3.0)]
 const PLAYER_START := Vector3(-0.6, 0.0, 3.4)
+
+# Milestone 002 care stations (x, 0, z).
+const BOWL := Vector3(2.55, 0.0, 6.3)
+const TROUGH := Vector3(2.4, 0.0, 7.65)
+const KITCHEN := Vector3(-11.0, 0.0, -2.9)
+const POTTY := Vector3(-3.6, 0.0, 8.7)
+const COMPOST := Vector3(-5.0, 0.0, 9.6)
+const TOOL_RACK := Vector3(-1.0, 0.0, -3.9)
+const BUCKET_HOME := Vector3(-4.75, 0.0, -0.95)
+const BALL_HOME := Vector3(2.2, 0.0, -0.4)
+const STRAW_STACK := Vector3(7.1, 0.0, 8.2)
+const BELL := Vector3(0.0, 0.0, 12.0)
+const KNOCKABLES := [
+	["flower pot", Vector3(-2.5, 0.0, 3.4)],
+	["watering can", Vector3(5.6, 0.0, -3.7)],
+	["milk churn", Vector3(-6.3, 0.0, -4.4)],
+	["flower pot", Vector3(1.9, 0.0, 9.2)],
+	["lantern", Vector3(3.7, 0.0, 1.9)],
+]
+# Kept clear of bushes, rocks and bales: [x, z, radius]
+const RESERVED := [
+	[2.5, 7.0, 1.3], [-11.0, -2.9, 1.4], [-3.6, 8.7, 1.3], [-5.0, 9.6, 0.8],
+	[-1.0, -3.9, 0.9], [7.1, 8.2, 0.8], [2.2, -0.4, 0.5],
+]
 
 # Paths as Catmull-Rom control points (x, z). Width per path.
 const PATHS := [
@@ -225,4 +258,7 @@ static func is_free(x: float, z: float, r := 0.4) -> bool:
 			return false
 	if Vector2(x - WELL.x, z - WELL.z).length() < 1.4 + r:
 		return false
+	for rs in RESERVED:
+		if Vector2(x - rs[0], z - rs[1]).length() < rs[2] + r:
+			return false
 	return true

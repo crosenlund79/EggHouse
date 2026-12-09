@@ -27,6 +27,8 @@ var _dragging := false
 var key_rotate := 0.0
 var key_zoom := 0.0
 var key_tilt := 0.0
+var _shake := 0.0
+var _shake_t := 0.0
 
 
 func _ready() -> void:
@@ -101,10 +103,20 @@ func _process(delta: float) -> void:
 	_apply()
 
 
+## A short rumble (a fully grown creature stomping about).
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+
 func _apply() -> void:
 	var dir := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
-	camera.global_position = _target + dir * _dist
-	camera.look_at(_target, Vector3.UP)
+	var off := Vector3.ZERO
+	if _shake > 0.001:
+		_shake_t += 0.016
+		_shake = move_toward(_shake, 0.0, 0.016 * 1.5)
+		off = Vector3(sin(_shake_t * 61.0), sin(_shake_t * 47.0 + 1.0), 0.0) * _shake * 0.15
+	camera.global_position = _target + dir * _dist + off
+	camera.look_at(_target + off * 0.5, Vector3.UP)
 	focus_changed.emit(_dist)
 
 

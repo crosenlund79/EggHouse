@@ -1,22 +1,40 @@
 class_name Egg
 extends RigidBody3D
 ## The mysterious egg: a heavy, rollable rigid body with assisted pushing,
-## a temperature model, shell reactions (frost, warmth, wetness), small
-## signs of life and safety nets against falling off or getting stuck.
+## a temperature model, an incubation model, shell reactions (frost,
+## warmth, wetness, cracks), escalating signs of life and fall recovery.
+## Which creature is inside (`species_id`) is never shown before hatching.
 
 signal life_sign(kind: String)
 signal recalled
+signal fell_off(who: String)
+signal back_on_island
 
 const L := preload("res://src/world/layout.gd")
 const LENGTH := 1.26
 const RADIUS := 0.47
-const PUSH_SPEED := 1.7
-const PUSH_ACCEL := 5.0
+const PUSH_SPEED := 1.6
+const ALONG_GAIN := 6.0      # how quickly it reaches push speed
+const SIDE_GAIN := 10.0      # how strongly sideways drift is cancelled
+const MAX_PUSH_FORCE := 15.0 # x mass
+const BRAKE := 2.6           # settles quickly once nobody pushes it
+const REST_PULL := 4.0
+const REST_RADIUS := 1.25
+## Shell colourings unlocked by keeper rank (hue shift of the bands).
+const PALETTES := [0.0, 0.33, 0.62, 0.85, 0.12]
 
 var temperature := EggTemperature.new()
+var incubation := Incubation.new()
 var zones: Array[TemperatureZone] = []
 var resolver: AssetResolver
 var ice_bath: IceBath
+var recovery: FallRecovery
+var species_id := ""
+## People nearby count as attention (comfort). Set by the life cycle.
+var attention := false
+## 0..1 while hatching: violent shaking and glowing cracks.
+var hatch_shake := 0.0
+var in_nest := false
 
 var _mat: ShaderMaterial
 var _mesh: MeshInstance3D
@@ -25,40 +43,46 @@ var _pulse := 0.0
 var _life_timer := 8.0
 var _push_dir := Vector3.ZERO
 var _push_time := 0.0
+var _idle_time := 0.0
 var _roll_player: AudioStreamPlayer3D
 var _voice_player: AudioStreamPlayer3D
 var _thud_player: AudioStreamPlayer3D
 var _stuck_time := 0.0
-var _last_good_pos := Vector3.ZERO
 var _rng := RandomNumberGenerator.new()
 var _poof: GPUParticles3D
+var _chute: Parachute
 
 
-func setup(res: AssetResolver) -> void:
+func setup(res: AssetResolver, palette := 0) -> void:
 	resolver = res
 	name = "Egg"
 	collision_layer = 4
-	collision_mask = 1 | 2 | 16 | 32
+	collision_mask = 1 | 2 | 32 | 64 | 128
 	mass = 45.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, -0.07, 0)
 	linear_damp = 0.35
-	angular_damp = 1.4
+	angular_damp = 1.6
 	continuous_cd = true
 	can_sleep = true
 	contact_monitor = true
 	max_contacts_reported = 4
 	var pm := PhysicsMaterial.new()
-	pm.friction = 0.85
-	pm.bounce = 0.08
-	pm.rough = false
+	pm.friction = 0.9
+	pm.bounce = 0.06
 	physics_material_override = pm
 	_rng.randomize()
-	_build_mesh()
+	_build_mesh(palette)
 	_build_audio()
 	_poof = _make_poof()
 	add_child(_poof)
 	body_entered.connect(_on_body_entered)
+	recovery = FallRecovery.new()
+	recovery.name = "FallRecovery"
+	recovery.who = "egg"
+	add_child(recovery)
+	recovery.fell.connect(func(w: String) -> void: fell_off.emit(w))
+	recovery.recovered.connect(func(_w: String) -> void: back_on_island.emit())
 
 
 static func profile(rings: int) -> Array:
@@ -72,7 +96,7 @@ static func profile(rings: int) -> Array:
 	return pts
 
 
-func _build_mesh() -> void:
+func _build_mesh(palette: int) -> void:
 	var k := MeshKit.new()
 	k.jitter = 0.0
 	k.add_lathe(Transform3D(), profile(28), 36, Color.WHITE)
@@ -83,6 +107,7 @@ func _build_mesh() -> void:
 	var tex := resolver.get_texture("egg_shell") if resolver else null
 	if tex:
 		_mat.set_shader_parameter("shell_tex", tex)
+	_mat.set_shader_parameter("hue_shift", PALETTES[clampi(palette, 0, PALETTES.size() - 1)])
 	_mesh.mesh = k.commit(_mat)
 	add_child(_mesh)
 	var pts := PackedVector3Array()
@@ -96,6 +121,10 @@ func _build_mesh() -> void:
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
 	add_child(cs)
+
+
+func shell_material() -> ShaderMaterial:
+	return _mat
 
 
 func _build_audio() -> void:
@@ -117,100 +146,218 @@ func _build_audio() -> void:
 
 
 func _ready() -> void:
-	_last_good_pos = global_position
 	if _roll_player.stream:
 		_roll_player.play()
 
 
-## Called by the gardener every physics frame while pushing.
+## Called by a gardener every physics frame while pushing.
 func push(dir: Vector3, strength := 1.0) -> void:
 	dir.y = 0.0
-	if dir.length() < 0.01:
+	if dir.length() < 0.01 or hatch_shake > 0.0:
 		return
 	_push_dir = dir.normalized() * clampf(strength, 0.0, 1.0)
 	_push_time = 0.12
 	sleeping = false
 
 
+func is_pushed() -> bool:
+	return _push_time > 0.0
+
+
+func is_grounded() -> bool:
+	return get_contact_count() > 0
+
+
 func _physics_process(delta: float) -> void:
 	_push_time -= delta
 	var on_ground := get_contact_count() > 0
-	if _push_time > 0.0 and _push_dir.length() > 0.01:
-		var dir := _push_dir.normalized()
-		var strength := _push_dir.length()
-		var v := linear_velocity
-		var vh := Vector3(v.x, 0, v.z)
-		var desired := dir * PUSH_SPEED * strength
-		var dv := desired - vh
-		# never brake the egg sideways too hard; it should feel heavy
-		var force := dv * mass * PUSH_ACCEL
-		force = force.limit_length(mass * 9.0)
-		apply_central_force(force)
+	var v := linear_velocity
+	var vh := Vector3(v.x, 0, v.z)
+	var falling := recovery.is_busy()
+	if _push_time > 0.0 and _push_dir.length() > 0.01 and not falling:
+		_idle_time = 0.0
+		var dir := assist_direction(global_position, _push_dir.normalized(), get_world_3d().direct_space_state, get_rid())
+		var desired := dir * PUSH_SPEED * _push_dir.length()
+		var along := dir * vh.dot(dir)
+		var side := vh - along
+		var force := (desired - along) * mass * ALONG_GAIN - side * mass * SIDE_GAIN
+		apply_central_force(force.limit_length(mass * MAX_PUSH_FORCE))
 		# encourage a true roll rather than a slide
 		var axis := Vector3.UP.cross(dir)
 		var target_w := axis * (desired.length() / RADIUS)
 		var w_err := target_w - angular_velocity.project(axis)
 		apply_torque(w_err * mass * 0.06)
-		# turn the long axis across the push direction so it rolls nicely
+		# keep the long axis across the push direction so it rolls straight
 		var a := global_basis.y
 		var ah := Vector3(a.x, 0, a.z)
 		if ah.length() > 0.5:
 			ah = ah.normalized()
-			var d := ah.dot(dir)
-			var cross_y := ah.cross(dir).y
-			apply_torque(Vector3(0, -d * cross_y * mass * 1.8, 0))
-	# extra drag while in water
+			apply_torque(Vector3(0, -ah.dot(dir) * ah.cross(dir).y * mass * 2.2, 0))
+	elif on_ground and not falling:
+		_idle_time += delta
+		# heavy egg: once nobody pushes, it settles instead of coasting on
+		if vh.length() < 3.0:
+			apply_central_force(-vh * mass * BRAKE)
+			angular_velocity *= exp(-delta * 1.8)
+		if _idle_time > 0.5:
+			_settle_at_station(vh)
 	if ice_bath and ice_bath.is_egg_in_water():
 		linear_velocity *= exp(-delta * 1.6)
 		angular_velocity *= exp(-delta * 1.2)
-	_update_safety(delta, on_ground)
+	if hatch_shake > 0.0:
+		apply_torque_impulse(Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-0.4, 0.4), _rng.randf_range(-1, 1)) * mass * 0.05 * hatch_shake)
+	_check_perched(delta)
+	if _chute:
+		_chute.global_position = global_position + Vector3(0, RADIUS * 0.6, 0)
+
+
+## Steering help for a pushed egg: funnels it through station entrances
+## and lets it glance off posts and walls instead of getting stuck.
+static func assist_direction(pos: Vector3, dir: Vector3, space: PhysicsDirectSpaceState3D, self_rid := RID()) -> Vector3:
+	var p := Vector2(pos.x, pos.z)
+	var d2 := Vector2(dir.x, dir.z)
+	for g in L.EGG_GUIDES:
+		var gp: Vector2 = g[0]
+		var inward: Vector2 = g[1]
+		var half: float = g[2]
+		var rel := p - gp
+		var along := rel.dot(inward)
+		if along < -2.6 or along > 1.0 or d2.dot(inward) < 0.3:
+			continue
+		var lateral := rel - inward * along
+		if lateral.length() > half + 1.4:
+			continue
+		var w := clampf(1.0 - absf(along) / 2.6, 0.0, 1.0) * 1.1
+		d2 = (d2 - lateral * w).normalized()
+	var out := Vector3(d2.x, 0, d2.y).normalized()
+	if space:
+		var q := PhysicsRayQueryParameters3D.create(pos, pos + out * (RADIUS + 0.45), 1)
+		if self_rid.is_valid():
+			q.exclude = [self_rid]
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var n: Vector3 = hit["normal"]
+			n.y = 0.0
+			if n.length() > 0.5:
+				n = n.normalized()
+				var head_on := -out.dot(n)
+				if head_on > 0.05 and head_on < 0.93:
+					var tangent := (out - n * out.dot(n)).normalized()
+					out = out.lerp(tangent, 0.75).normalized()
+	return out
+
+
+func _settle_at_station(vh: Vector3) -> void:
+	var p := Vector2(global_position.x, global_position.z)
+	for s: Vector2 in L.EGG_REST_SPOTS:
+		var d := s - p
+		if d.length() < REST_RADIUS and d.length() > 0.05:
+			apply_central_force(Vector3(d.x, 0, d.y) * mass * REST_PULL - vh * mass * 1.2)
+
+
+func _check_perched(delta: float) -> void:
+	# ended up on top of hay bales or similar: hop back down to a path
+	if global_position.y > 1.6 and linear_velocity.length() < 0.05 and not recovery.is_busy():
+		_stuck_time += delta
+		if _stuck_time > 3.0:
+			_stuck_time = 0.0
+			teleport_to(FallRecovery.safe_spot(global_position))
+	else:
+		_stuck_time = 0.0
 
 
 func _process(delta: float) -> void:
 	var descs := []
+	in_nest = false
 	for z in zones:
 		if is_instance_valid(z) and z.overlaps_body(self):
 			descs.append(z.descriptor())
-	temperature.step(delta, descs)
+			if z.kind == EggTemperature.Kind.INSULATE:
+				in_nest = true
+	var sdt := Balance.scaled(delta)
+	temperature.step(sdt, descs)
 	var t := temperature.temperature
 	var in_water := ice_bath != null and ice_bath.is_egg_in_water()
+	if not recovery.is_busy():
+		incubation.step(sdt, t, {"in_nest": in_nest, "attention": attention, "wet": _wet > 0.5})
 	if in_water:
 		_wet = 1.0
 	else:
 		_wet = maxf(0.0, _wet - delta / 25.0)
-	# chilly eggs gather a little condensation once out of the cold
 	var condensation := clampf((10.0 - t) / 10.0, 0.0, 1.0) * 0.4
 	_pulse = maxf(0.0, _pulse - delta * 0.6)
+	var p := incubation.progress
 	_mat.set_shader_parameter("frost", smoothstep(9.0, 1.5, t) * (0.3 if in_water else 0.72))
 	_mat.set_shader_parameter("warmth", smoothstep(25.0, 37.0, t))
 	_mat.set_shader_parameter("wet", maxf(_wet, condensation))
-	_mat.set_shader_parameter("pulse", _pulse)
-	# rolling sound follows the rolling speed
+	_mat.set_shader_parameter("pulse", maxf(_pulse, hatch_shake * 0.8))
+	_mat.set_shader_parameter("crack", maxf(smoothstep(0.8, 1.0, p), hatch_shake))
+	_mat.set_shader_parameter("crack_glow", hatch_shake)
 	var spin := angular_velocity.length()
 	var speed := linear_velocity.length()
 	var rolling := get_contact_count() > 0 and speed > 0.08
 	var target_db := linear_to_db(clampf(speed / 1.6, 0.0, 1.0) * 0.9) if rolling and not in_water else -80.0
 	_roll_player.volume_db = lerpf(_roll_player.volume_db, maxf(target_db, -80.0), clampf(delta * 8.0, 0.0, 1.0))
 	_roll_player.pitch_scale = clampf(0.75 + spin * 0.08, 0.7, 1.4)
-	_update_life(delta)
+	if hatch_shake <= 0.0:
+		_update_life(delta)
 
 
+## Signs of life grow more frequent and lively as hatching approaches.
 func _update_life(delta: float) -> void:
 	_life_timer -= delta
 	if _life_timer > 0.0:
 		return
-	_life_timer = _rng.randf_range(9.0, 20.0)
-	var roll := _rng.randf()
-	if roll < 0.4:
-		_wobble(1.0)
-		_say("egg_wobble", "wobble")
-	elif roll < 0.7:
-		apply_central_impulse(Vector3(0, mass * 0.9, 0))
-		_wobble(0.5)
-		_say("egg_knock", "knock")
-	else:
-		_pulse = 1.0
-		_say("egg_murmur", "murmur")
+	var p := incubation.progress
+	_life_timer = lerpf(17.0, 4.5, pow(p, 1.1)) * _rng.randf_range(0.7, 1.3)
+	var w := {"wobble": 0.4, "murmur": 0.35, "coo": 0.2 * p}
+	if p > 0.25:
+		w["knock"] = 0.35
+		w["tap"] = 0.3 + p * 0.4
+	if p > 0.55:
+		w["rock"] = 0.45
+		w["hop"] = 0.3 * p
+	if p > 0.85:
+		w["crack"] = 0.5
+	var kind := _pick(w)
+	match kind:
+		"wobble":
+			_wobble(0.8)
+			_say("egg_wobble", kind)
+		"murmur":
+			_pulse = 1.0
+			_say("egg_murmur", kind)
+		"coo":
+			_pulse = 0.8
+			_say("egg_coo", kind)
+		"knock":
+			_wobble(0.4)
+			_say("egg_knock", kind)
+		"tap":
+			_say("egg_tap", kind)
+		"rock":
+			_wobble(1.6)
+			get_tree().create_timer(0.5).timeout.connect(func() -> void: _wobble(1.4))
+			_say("egg_wobble", kind)
+		"hop":
+			apply_central_impulse(Vector3(0, mass * 1.6, 0))
+			_wobble(0.6)
+			_say("egg_knock", kind)
+		"crack":
+			_pulse = 1.0
+			_say("hatch_crack", kind)
+
+
+func _pick(w: Dictionary) -> String:
+	var total := 0.0
+	for k in w:
+		total += float(w[k])
+	var r := _rng.randf() * total
+	for k in w:
+		r -= float(w[k])
+		if r <= 0.0:
+			return k
+	return "wobble"
 
 
 ## Gentle rocking about the long axis, as if something shifted inside.
@@ -222,21 +369,34 @@ func _wobble(amount: float) -> void:
 
 
 func _say(sound: String, kind: String) -> void:
+	play_sound(sound)
+	life_sign.emit(kind)
+
+
+func play_sound(sound: String, pitch := -1.0) -> void:
 	if resolver:
 		var s := resolver.get_audio(sound)
 		if s:
 			_voice_player.stream = s
-			_voice_player.pitch_scale = _rng.randf_range(0.92, 1.08)
+			_voice_player.pitch_scale = pitch if pitch > 0.0 else _rng.randf_range(0.92, 1.08)
 			_voice_player.play()
-	life_sign.emit(kind)
 
 
-## Gardener presses an ear to the shell: a heartbeat and a soft glow answer.
+## A gardener presses an ear to the shell: a heartbeat answers, the egg
+## feels a little more comfortable.
 func listen() -> void:
 	_pulse = 1.0
+	incubation.soothe(0.1)
 	_say("egg_heartbeat", "heartbeat")
 	if _rng.randf() < 0.5:
 		get_tree().create_timer(1.6).timeout.connect(func() -> void: _wobble(0.4))
+
+
+## The shell soaks up food placed against it.
+func feed(amount: float) -> void:
+	incubation.feed(amount)
+	_pulse = 1.0
+	_say("egg_murmur", "fed")
 
 
 func _on_body_entered(_body: Node) -> void:
@@ -245,61 +405,63 @@ func _on_body_entered(_body: Node) -> void:
 		_thud_player.volume_db = linear_to_db(clampf(impact / 4.0, 0.15, 1.0))
 		_thud_player.pitch_scale = _rng.randf_range(0.9, 1.1)
 		_thud_player.play()
+	if impact > 2.2:
+		incubation.upset(clampf((impact - 2.2) * 0.05, 0.0, 0.15))
 
 
-func _update_safety(delta: float, on_ground: bool) -> void:
-	var p := global_position
-	var outside := L.inside_margin(p.x, p.z) < 0.2
-	if p.y < -2.5 or outside:
-		_respawn_near(_last_good_pos)
-		return
-	if on_ground and linear_velocity.length() < 2.0 and L.inside_margin(p.x, p.z) > 1.0:
-		_last_good_pos = p
-	# if the egg ends up perched somewhere odd (e.g. on top of hay bales)
-	if p.y > 1.6 and linear_velocity.length() < 0.05:
-		_stuck_time += delta
-		if _stuck_time > 3.0:
-			_respawn_near(Vector3(p.x, 0, p.z))
-	else:
-		_stuck_time = 0.0
+# --- falling (FallRecovery parent contract) -------------------------------
+func fall_started() -> void:
+	incubation.upset(0.3)
+	play_sound("fall_whistle", 1.0)
 
 
-func _respawn_near(p: Vector3) -> void:
-	var target := _nearest_path_point(p)
-	teleport_to(target)
+func fall_return(at: Vector3) -> void:
+	teleport_to(at, false)
+	gravity_scale = 0.12
+	linear_damp = 3.0
+	if _chute == null:
+		_chute = Parachute.make(0.75)
+		_chute.top_level = true
+		add_child(_chute)
+	_chute.global_position = global_position + Vector3(0, RADIUS * 0.6, 0)
+	play_sound("parachute", 1.0)
 
 
-func _nearest_path_point(p: Vector3) -> Vector3:
-	var best := Vector3(L.EGG_START.x, 0, L.EGG_START.z)
-	var best_d := 1e9
-	for ps in L.path_samples():
-		for q: Vector2 in ps["pts"]:
-			var d := Vector2(p.x, p.z).distance_to(q)
-			if d < best_d:
-				best_d = d
-				best = Vector3(q.x, 0, q.y)
-	return best
+func fall_landed() -> void:
+	gravity_scale = 1.0
+	linear_damp = 0.35
+	if _chute:
+		var c := _chute
+		_chute = null
+		var tw := c.create_tween()
+		tw.tween_property(c, "scale", Vector3(1.3, 0.05, 1.3), 0.5)
+		tw.tween_callback(c.queue_free)
+	_poof.global_position = global_position
+	_poof.restart()
 
 
-func teleport_to(p: Vector3) -> void:
+func teleport_to(p: Vector3, emit_recalled := true) -> void:
 	_poof.global_position = global_position
 	_poof.restart()
 	var xf := global_transform
-	xf.origin = Vector3(p.x, L.height_at(p.x, p.z) + RADIUS + 0.35, p.z)
+	var ground := L.height_at(p.x, p.z)
+	xf.origin = Vector3(p.x, maxf(p.y, ground + RADIUS + 0.35), p.z)
 	xf.basis = Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, _rng.randf() * TAU)
 	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
 	global_transform = xf
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
-	_last_good_pos = xf.origin
-	recalled.emit()
+	if emit_recalled:
+		recalled.emit()
 
 
-## Bring the egg back in front of the gardener (keyboard "recall").
+## Bring the egg back in front of a gardener (keyboard "recall").
 func recall_to(front_of: Vector3, facing: Vector3) -> void:
+	if recovery.is_busy():
+		return
 	var p := front_of + facing.normalized() * 1.4
 	if L.inside_margin(p.x, p.z) < 1.2 or not _spot_clear(p):
-		p = _nearest_path_point(front_of)
+		p = FallRecovery.safe_spot(front_of)
 	teleport_to(p)
 
 

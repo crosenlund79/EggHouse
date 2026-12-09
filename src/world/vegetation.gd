@@ -297,6 +297,9 @@ static func _blocked(x: float, z: float) -> bool:
 		return true
 	if Vector2(x - L.WELL.x, z - L.WELL.z).length() < 1.0:
 		return true
+	for rs in L.RESERVED:
+		if Vector2(x - rs[0], z - rs[1]).length() < rs[2] * 0.8:
+			return true
 	return false
 
 

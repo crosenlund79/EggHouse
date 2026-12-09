@@ -14,6 +14,23 @@ var _toast: Label
 var _toast_time := 0.0
 var _shown_temp := 18.0
 var _help_auto_hide := 14.0
+# Milestone 002: egg and creature cards, queued messages, guidance
+var egg: Egg
+var creature: Creature
+var hints_enabled := true
+var _egg_card: VBoxContainer
+var _inc_bar: ProgressBar
+var _inc_label: Label
+var _egg_icons := {}
+var _egg_reason: Label
+var _creature_card: PanelContainer
+var _c_title: Label
+var _c_sub: Label
+var _c_growth: ProgressBar
+var _need_icons := {}
+var _hint: Label
+var _hint_time := 0.0
+var _queue: Array = []
 
 
 func build() -> void:
@@ -75,14 +92,15 @@ func build() -> void:
 	hv.add_child(grid)
 	var rows := [
 		["", "Keyboard + mouse", "Keyboard only"],
-		["Walk", "W A S D", "Arrow keys"],
-		["Push the egg", "walk into it", "walk into it"],
-		["Rotate camera", "Right-drag / Q E", "Q  E"],
-		["Tilt camera", "Right-drag", "PgUp  PgDn"],
-		["Zoom", "Mouse wheel", "Z  X  (+ -)"],
-		["Listen to the egg", "F", "Space"],
+		["Walk / push the egg", "W A S D", "Arrow keys"],
+		["Use / interact", "E", "Enter"],
+		["Put down / throw", "Q", "Right Shift"],
+		["Pet / listen", "F", "Space"],
+		["Come · Stay · Bed", "1 · 2 · 3", "1 · 2 · 3"],
+		["Rotate camera", "Right-drag", ",  ."],
+		["Tilt / zoom", "Right-drag / wheel", "PgUp PgDn / Z X"],
 		["Call the egg back", "R", "R"],
-		["Hide this / interface", "H  /  U", "H  /  U"],
+		["Menu · help · interface", "Esc · H · U", "Esc · H · U"],
 	]
 	for r in rows.size():
 		for c in 3:
@@ -121,6 +139,134 @@ func build() -> void:
 	_toast.add_theme_constant_override("shadow_offset_y", 2)
 	_toast.modulate.a = 0.0
 	root.add_child(_toast)
+	_build_cards(root)
+
+
+func _small(text: String, size := 12, col := Color(0.45, 0.4, 0.38)) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+
+func _bar(col: Color) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(150, 8)
+	b.max_value = 1.0
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.85, 0.8, 0.74, 0.8)
+	bg.set_corner_radius_all(4)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = col
+	fg.set_corner_radius_all(4)
+	b.add_theme_stylebox_override("background", bg)
+	b.add_theme_stylebox_override("fill", fg)
+	return b
+
+
+func _build_cards(root: Control) -> void:
+	# egg card, inside the temperature pill
+	var pill_box: HBoxContainer = _pill.get_child(0)
+	_egg_card = VBoxContainer.new()
+	_egg_card.add_theme_constant_override("separation", 2)
+	var sep := VSeparator.new()
+	pill_box.add_child(sep)
+	pill_box.add_child(_egg_card)
+	_egg_card.add_child(_small("INCUBATION", 11, Color(0.55, 0.45, 0.38)))
+	_inc_bar = _bar(Color(0.98, 0.72, 0.45))
+	_egg_card.add_child(_inc_bar)
+	_inc_label = _small("", 13, Color(0.3, 0.24, 0.22))
+	_egg_card.add_child(_inc_label)
+	var icons := HBoxContainer.new()
+	icons.add_theme_constant_override("separation", 4)
+	_egg_card.add_child(icons)
+	for k in [["nutrition", "Nourishment: tuck veg or a meal against the shell"], ["comfort", "Comfort: the nest, company and listening help"]]:
+		var ic := NeedIcon.new(k[0], k[1])
+		ic.custom_minimum_size = Vector2(30, 30)
+		icons.add_child(ic)
+		_egg_icons[k[0]] = ic
+	_egg_reason = _small("", 12, Color(0.62, 0.38, 0.3))
+	icons.add_child(_egg_reason)
+	# creature card
+	_creature_card = PanelContainer.new()
+	_creature_card.add_theme_stylebox_override("panel", _panel_style(Color(0.99, 0.96, 0.9, 0.82), 22))
+	_creature_card.position = Vector2(22, 20)
+	_creature_card.visible = false
+	root.add_child(_creature_card)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 3)
+	_creature_card.add_child(cv)
+	_c_title = _small("", 20, Color(0.3, 0.24, 0.22))
+	cv.add_child(_c_title)
+	_c_sub = _small("", 12)
+	cv.add_child(_c_sub)
+	_c_growth = _bar(Color(0.55, 0.78, 0.5))
+	_c_growth.custom_minimum_size = Vector2(250, 7)
+	cv.add_child(_c_growth)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	cv.add_child(row)
+	var tips := {"hunger": "Food: harvest veg, cook, fill the bowl", "thirst": "Water: draw water at the well, fill the trough", "rest": "Rest: a clean bed helps (3 = Bed)", "clean": "Clean: brush or wash it", "happy": "Happiness: play, pet, keep needs met", "trust": "Trust: gentle care and affection, over time"}
+	var icon_names := {"hunger": "hunger", "thirst": "thirst", "rest": "rest", "clean": "clean", "happy": "happy", "trust": "trust"}
+	for n in CreatureNeeds.NAMES:
+		var ic := NeedIcon.new(icon_names[n], tips[n])
+		row.add_child(ic)
+		_need_icons[n] = ic
+	# guidance hint, top centre
+	_hint = Label.new()
+	_hint.anchor_left = 0.5
+	_hint.anchor_right = 0.5
+	_hint.offset_top = 22
+	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.add_theme_font_size_override("font_size", 14)
+	_hint.add_theme_color_override("font_color", Color(1, 0.98, 0.92))
+	_hint.add_theme_color_override("font_shadow_color", Color(0.2, 0.12, 0.1, 0.6))
+	_hint.add_theme_constant_override("shadow_offset_y", 1)
+	_hint.modulate.a = 0.0
+	root.add_child(_hint)
+
+
+## A gentle tip at the top of the screen.
+func hint(text: String, seconds := 7.0) -> void:
+	if not hints_enabled:
+		return
+	_hint.text = text
+	_hint_time = seconds
+
+
+static func format_eta(sec: float) -> String:
+	if sec < 0.0:
+		return "paused"
+	if sec < 60.0:
+		return "any moment now"
+	var m := int(round(sec / 60.0))
+	return "about %d min" % m
+
+
+func _update_cards() -> void:
+	var has_egg := egg != null and is_instance_valid(egg)
+	_pill.visible = has_egg
+	if has_egg:
+		var inc := egg.incubation
+		_inc_bar.value = inc.progress
+		var e := inc.eta_seconds()
+		_inc_label.text = "%d%%  ·  hatching %s" % [int(inc.progress * 100.0), format_eta(e)]
+		(_egg_icons["nutrition"] as NeedIcon).value = inc.nutrition
+		(_egg_icons["comfort"] as NeedIcon).value = inc.comfort
+		var why := inc.limiting_reason(egg.temperature.temperature)
+		_egg_reason.text = why
+	var has_c := creature != null and is_instance_valid(creature)
+	_creature_card.visible = has_c
+	if has_c:
+		var c := creature
+		_c_title.text = "%s the %s" % [c.creature_name, Species.display_name(c.species_id)]
+		_c_sub.text = "%s  ·  %s  ·  manners %d%%" % [c.stage_name(), c.mind.trait_name.capitalize(), int(c.mind.manners() * 100.0)]
+		_c_growth.value = c.growth
+		for n in CreatureNeeds.NAMES:
+			(_need_icons[n] as NeedIcon).value = c.needs.get_need(n)
 
 
 func _panel_style(c: Color, radius: int) -> StyleBoxFlat:
@@ -165,6 +311,10 @@ func _draw_thermo() -> void:
 
 
 func toast(text: String, seconds := 2.5) -> void:
+	if _toast_time > 0.8 and _toast.text != text:
+		if _queue.size() < 3 and not _queue.has(text):
+			_queue.append([text, seconds])
+		return
 	_toast.text = text
 	_toast_time = seconds
 
@@ -180,6 +330,14 @@ func toggle_all() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_cards()
+	if _toast_time <= 0.3 and not _queue.is_empty():
+		var q: Array = _queue.pop_front()
+		_toast.text = q[0]
+		_toast_time = q[1]
+	if _hint_time > 0.0:
+		_hint_time -= delta
+	_hint.modulate.a = move_toward(_hint.modulate.a, 1.0 if _hint_time > 0.0 else 0.0, delta * 2.0)
 	if temperature:
 		_shown_temp = lerpf(_shown_temp, temperature.temperature, clampf(delta * 6.0, 0.0, 1.0))
 		_temp_label.text = "%.1f °C" % _shown_temp

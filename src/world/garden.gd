@@ -5,6 +5,18 @@ extends RefCounted
 
 const L := preload("res://src/world/layout.gd")
 const U := preload("res://src/world/build_util.gd")
+## Raised beds: [centre, crop]. Milestone 002 turns each into a GardenPlot.
+const BEDS := [
+	[Vector3(-11.6, 0, 3.0), "carrot"],
+	[Vector3(-11.6, 0, 4.9), "cabbage"],
+	[Vector3(-11.6, 0, 6.8), "lettuce"],
+	[Vector3(-8.4, 0, 6.8), "tomato"],
+	[Vector3(-8.4, 0, 3.0), "radish"],
+]
+
+
+static func bed_size(c: Vector3) -> Vector2:
+	return Vector2(1.9, 1.2) if c.x > -10.0 else Vector2(2.6, 1.2)
 
 
 static func build(parent: Node3D) -> void:
@@ -17,28 +29,12 @@ static func build(parent: Node3D) -> void:
 	var plants := MeshKit.new()
 	var body := U.static_body(root)
 	var r := L.GARDEN_RECT
-	# three raised beds
-	var beds := [
-		[Vector3(-11.6, 0, 3.0), "carrot"],
-		[Vector3(-11.6, 0, 4.9), "cabbage"],
-		[Vector3(-11.6, 0, 6.8), "lettuce"],
-		[Vector3(-8.4, 0, 6.8), "tomato"],
-		[Vector3(-8.4, 0, 3.0), "sprout"],
-	]
-	for b in beds:
+	# raised beds; their crops are living GardenPlots (Milestone 002)
+	for b in BEDS:
 		var c: Vector3 = b[0]
-		var kind: String = b[1]
-		var size := Vector2(2.6, 1.2)
-		if c.x > -10.0:
-			size = Vector2(1.9, 1.2)
+		var size := bed_size(c)
 		_bed(k, c, size)
 		U.box_collider(body, MeshKit.xf_at(c + Vector3(0, 0.18, 0)), Vector3(size.x + 0.1, 0.36, size.y + 0.1))
-		var cols := int(size.x / 0.42)
-		for row in 2:
-			for i in cols:
-				var p := c + Vector3(-size.x * 0.5 + (i + 0.5) * size.x / cols, 0.34, -0.27 + row * 0.54)
-				var stage := clampf(float(i) / float(cols - 1) + rng.randf_range(-0.15, 0.15), 0.0, 1.0)
-				_crop(plants, k, kind, p, stage, rng)
 	# pumpkin patch on the ground
 	for i in 4:
 		var p := Vector3(-8.6 + (i % 2) * 0.9 + rng.randf_range(-0.1, 0.1), 0, 4.6 + (i / 2) * 0.8)
@@ -85,14 +81,16 @@ static func _bed(k: MeshKit, c: Vector3, size: Vector2) -> void:
 static func _crop(plants: MeshKit, k: MeshKit, kind: String, p: Vector3, stage: float, rng: RandomNumberGenerator) -> void:
 	var s := lerpf(0.35, 1.0, stage)
 	match kind:
-		"carrot":
+		"carrot", "radish":
 			for i in 6:
 				var a := TAU * i / 6.0 + rng.randf() * 0.3
 				var tip := p + Vector3(cos(a) * 0.08, 0.22 + rng.randf() * 0.06, sin(a) * 0.08) * s
 				plants.add_stick(p, tip, 0.012, 0.006, Color(0.4, 0.66, 0.28, 0.8), 3)
 				plants.add_blob(MeshKit.xf_at(tip), Vector3(0.04, 0.03, 0.04) * s, Color(0.45, 0.7, 0.3, 1.0), 1, 0.3, i)
 			if stage > 0.5:
-				k.add_lathe(MeshKit.xf_at(p + Vector3(0, -0.02, 0)), [Vector2(0.04 * s, 0), Vector2(0.05 * s, 0.04), Vector2(0.0, 0.05)], 8, Color(0.95, 0.52, 0.18))
+				var root_col := Color(0.95, 0.52, 0.18) if kind == "carrot" else Color(0.9, 0.25, 0.38)
+				var rr := 0.04 if kind == "carrot" else 0.055
+				k.add_lathe(MeshKit.xf_at(p + Vector3(0, -0.02, 0)), [Vector2(rr * s, 0), Vector2((rr + 0.01) * s, 0.04), Vector2(0.0, 0.05)], 8, root_col)
 		"cabbage":
 			for layer in 3:
 				var rr := (0.2 - layer * 0.05) * s

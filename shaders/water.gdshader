@@ -13,6 +13,8 @@ uniform vec4 ripple1 = vec4(0.0, 0.0, -100.0, 0.0);
 uniform vec4 ripple2 = vec4(0.0, 0.0, -100.0, 0.0);
 uniform vec4 ripple3 = vec4(0.0, 0.0, -100.0, 0.0);
 uniform float time_now = 0.0;
+// Low graphics profile: one noise octave, no sparkle.
+uniform bool simple = false;
 varying vec2 lpos;
 
 float ring(vec4 r, vec2 p) {
@@ -26,7 +28,10 @@ float ring(vec4 r, vec2 p) {
 
 float height(vec2 p) {
 	float t = TIME * wave_speed;
-	float h = eh_noise(p * wave_scale + vec2(t, t * 0.7)) + eh_noise(p * wave_scale * 2.1 - vec2(t * 1.3, -t * 0.4)) * 0.5;
+	float h = eh_noise(p * wave_scale + vec2(t, t * 0.7));
+	if (!simple) {
+		h += eh_noise(p * wave_scale * 2.1 - vec2(t * 1.3, -t * 0.4)) * 0.5;
+	}
 	h *= 0.04;
 	h += (ring(ripple0, p) + ring(ripple1, p) + ring(ripple2, p) + ring(ripple3, p)) * 0.05;
 	return h;
@@ -48,6 +53,6 @@ void fragment() {
 	ROUGHNESS = 0.06;
 	SPECULAR = 0.6;
 	ALPHA = mix(opacity, 1.0, fres);
-	float sparkle = smoothstep(0.75, 1.0, eh_noise(lpos * 18.0 + TIME * 0.8)) * 0.25;
+	float sparkle = simple ? 0.0 : smoothstep(0.75, 1.0, eh_noise(lpos * 18.0 + TIME * 0.8)) * 0.25;
 	EMISSION = shallow_color * sparkle * 0.4;
 }
