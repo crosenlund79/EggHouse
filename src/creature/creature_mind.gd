@@ -20,6 +20,9 @@ var skills := {}
 var rng := RandomNumberGenerator.new()
 
 
+var _ignored := {}
+
+
 func _init(trait_choice := "", seed_value := -1) -> void:
 	if seed_value >= 0:
 		rng.seed = seed_value
@@ -69,12 +72,19 @@ func manners() -> float:
 
 
 ## Chance to follow a command, from the matching skill, trust and trait.
+## Patience pays: every ignored command makes the next one a little more
+## likely (so an untrained creature can still be trained).
 func obey_chance(s: String, trust: float, happy: float) -> float:
-	var c := 0.18 + 0.62 * skill(s) + 0.25 * (trust - 0.4) + 0.1 * (happy - 0.5)
+	var c := 0.26 + 0.6 * skill(s) + 0.25 * (trust - 0.4) + 0.1 * (happy - 0.5)
+	c += minf(0.3, 0.1 * float(_ignored.get(s, 0)))
 	c -= mischief * 0.12 + (laziness * 0.12 if s != "bed" else -laziness * 0.1)
 	if s == "come":
 		c -= timidity * 0.08 * (1.0 - trust)
-	return clampf(c, 0.05, 0.97)
+	return clampf(c, 0.08, 0.97)
+
+
+func note_command(s: String, obeyed: bool) -> void:
+	_ignored[s] = 0 if obeyed else int(_ignored.get(s, 0)) + 1
 
 
 func roll(chance: float) -> bool:

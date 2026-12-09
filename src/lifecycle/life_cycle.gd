@@ -416,9 +416,13 @@ func start_farewell(by: Node3D) -> void:
 	var anchor := Node3D.new()
 	world.add_child(anchor)
 	cam.follow = anchor
+	cam.distance = maxf(cam.distance, 18.0 + balloon.envelope_radius * 1.5)
+	cam.pitch = deg_to_rad(16.0)
 	var t := 0.0
 	while t < 17.0:
-		anchor.global_position = L.PLAZA.lerp(balloon.global_position, 0.55)
+		# keep basket and envelope in view while the island stays at the bottom
+		var view_mid := balloon.global_position.lerp(balloon.envelope.global_position, 0.45)
+		anchor.global_position = L.PLAZA.lerp(view_mid, 0.75)
 		if int(t * 10.0) % 40 == 0:
 			balloon.burn(1.0)
 		await get_tree().process_frame

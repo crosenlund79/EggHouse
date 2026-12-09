@@ -38,7 +38,9 @@ func build(creature_radius: float, creature_height: float, res: AssetResolver) -
 	# envelope: a striped teardrop
 	envelope = Node3D.new()
 	var er := envelope_radius
-	var ey := bh + 1.6 + er * 0.55
+	# the skirt (lowest point, ~1.1 radii below the centre) hangs clear above
+	# the passenger's head, so the envelope never swallows basket or creature
+	var ey := maxf(bh + 1.4, creature_height + 0.7) + er * 1.1
 	envelope.position.y = ey
 	add_child(envelope)
 	var ek := MeshKit.new()

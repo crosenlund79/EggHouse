@@ -275,7 +275,9 @@ func command(by: Node3D, cmd: String) -> void:
 	var chance := mind.obey_chance(skill, needs.trust, needs.happy)
 	if state == "sleep" and cmd != "bed":
 		chance *= 0.4
-	if not mind.roll(chance):
+	var obeyed := mind.roll(chance)
+	mind.note_command(skill, obeyed)
+	if not obeyed:
 		show_text_emote("?", 1.6, Color(1, 0.95, 0.7))
 		var excuses := {
 			"come": "%s pretends not to hear you.",

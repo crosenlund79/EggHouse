@@ -139,9 +139,10 @@ Acquire → Incubate → Hatch → Nurture → Train → Grow → Release → Ac
 - **Routines:** good routines add +0.02 each time. Examples: eating from a served bowl, sleeping in the nest, using the potty patch, waiting while you hold food.
 
 **Command obedience:**
-- `0.18 + 0.62·skill + 0.25·(trust − 0.4) + 0.1·(happy − 0.5)`
+- `0.26 + 0.6·skill + 0.25·(trust − 0.4) + 0.1·(happy − 0.5)`
 - minus mischief / laziness / timidity terms
-- clamped to 0.05–0.97
+- **Patience:** +0.1 for every command of that kind it ignored in a row (up to +0.3), so even an untrained creature eventually obeys and can be rewarded.
+- clamped to 0.08–0.97
 
 **Trained vs untrained:**
 
@@ -169,6 +170,7 @@ Acquire → Incubate → Hatch → Nurture → Train → Grow → Release → Ac
 
 ## Release
 
+- **Balloon size:** the basket fits the creature, and the envelope always hangs above the passenger's head.
 - **Starting it:** ring the bell at the south edge twice within 6 s, once the creature is Fully grown. It is voluntary; nothing forces it.
 - **The farewell:**
   1. The creature walks to the plaza.
