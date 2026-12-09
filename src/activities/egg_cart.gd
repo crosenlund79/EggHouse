@@ -80,13 +80,13 @@ func build(res: AssetResolver) -> void:
 		add_child(mi)
 		_eggs.append(mi)
 		var tag := Label3D.new()
-		tag.font_size = 40
+		tag.font_size = 34
 		tag.outline_size = 8
 		tag.modulate = Color(0.4, 0.26, 0.2)
 		tag.outline_modulate = Color(1, 0.97, 0.9)
 		tag.pixel_size = 0.005
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.position = Vector3(x, 1.55, 0.25)
+		tag.position = Vector3(x, 1.42 + (0.16 if i == 1 else 0.0), 0.3)
 		add_child(tag)
 		_tags.append(tag)
 		var slot := i
@@ -162,7 +162,7 @@ func _refresh() -> void:
 		var mat := _eggs[i].mesh.surface_get_material(0) as ShaderMaterial
 		mat.set_shader_parameter("hue_shift", float(o["hue"]))
 		_eggs[i].scale = Vector3.ONE * 0.55 * float(o["scale"])
-		_tags[i].text = "%d acorns" % int(o["price"])
+		_tags[i].text = "%d\nacorns" % int(o["price"])
 
 
 func _process(_delta: float) -> void:

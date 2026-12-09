@@ -23,7 +23,7 @@ func _initialize() -> void:
 	pm.size = Vector2(30, 30)
 	ground.mesh = pm
 	root.add_child(ground)
-	var poses := ["idle", "walk", "eat", "sleep", "happy", "sad"]
+	var poses := ["idle", "happy", "sad", "sleep", "mischief", "disgust"]
 	var models := []
 	for si in Species.IDS.size():
 		for pi in poses.size():
@@ -32,13 +32,15 @@ func _initialize() -> void:
 			m.build(Species.IDS[si], si * 10 + pi)
 			m.position = Vector3((pi - 2.5) * 1.6, 0, (si - 1) * 1.8)
 			m.rotation.y = 0.5
-			m.pose = poses[pi] if poses[pi] != "walk" else "idle"
+			m.pose = poses[pi] if poses[pi] in ["idle", "happy", "sad", "sleep"] else "idle"
 			m.mood = -0.8 if poses[pi] == "sad" else 0.6
+			if poses[pi] in ["mischief", "disgust"]:
+				m.express(poses[pi], 99.0)
 			models.append([m, poses[pi]])
 	var cam := Camera3D.new()
 	root.add_child(cam)
-	cam.look_at_from_position(Vector3(0, 5.2, 8.0), Vector3(0, 0.4, 0))
-	cam.fov = 50
+	cam.look_at_from_position(Vector3(0, 3.2, 6.6), Vector3(0, 0.5, 0))
+	cam.fov = 52
 	for f in 90:
 		for e in models:
 			e[0].animate(1.0 / 30.0, 1.0 if e[1] == "walk" else 0.0)

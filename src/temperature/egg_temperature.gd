@@ -16,6 +16,8 @@ const AMBIENT_RATE := 0.012  # 1/s; ~80 s time constant out in the open air
 
 var temperature := AMBIENT
 var ambient := AMBIENT
+## Weather: multiplies every exchange rate (wind and frost > 1).
+var exchange := 1.0
 ## Rate of change in degrees per second from the last step (for UI trends).
 var trend := 0.0
 ## Short description of the current influence (e.g. "Greenhouse").
@@ -46,7 +48,7 @@ func step(delta: float, zones: Array) -> void:
 	if active_count > 0:
 		target = sum_target / active_count
 		rate = max_rate
-	rate *= insulation
+	rate *= insulation * exchange
 	var before := temperature
 	temperature += (target - temperature) * (1.0 - exp(-rate * delta))
 	trend = lerpf(trend, (temperature - before) / delta, clampf(delta * 2.0, 0.0, 1.0))

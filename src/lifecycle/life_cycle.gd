@@ -135,7 +135,7 @@ func _process(delta: float) -> void:
 				# a small allowance while the creature is well looked after
 				_allowance_t += sim
 				if _allowance_t >= Balance.CARE_ALLOWANCE_SECONDS:
-					_allowance_t = 0.0
+					_allowance_t -= Balance.CARE_ALLOWANCE_SECONDS
 					if creature.needs.wellbeing() >= Balance.CARE_ALLOWANCE_WELLBEING and eco:
 						eco.earn(Balance.CARE_ALLOWANCE, "care")
 
@@ -208,6 +208,9 @@ func _hatch() -> void:
 	cam.secondary = creature
 	cam.distance = 14.0
 	_set_phase("creature")
+	await get_tree().create_timer(4.0).timeout
+	if creature:
+		message.emit("Want a different name? Rename %s at the scrapbook by the cottage door." % creature.creature_name, 5.0)
 
 
 func _species_for_hatch() -> String:
@@ -428,8 +431,15 @@ func start_farewell(by: Node3D) -> void:
 	if watcher:
 		var to := watcher.global_position - c.global_position
 		c.rotation.y = atan2(to.x, to.z) - balloon.rotation.y
-		watcher.face_towards(c.global_position)
-		watcher.play_action("wave", 9.0)
+	for p in players:
+		p.face_towards(c.global_position)
+		p.play_action("wave", 9.0)
+	# a close, quiet final look
+	var far := cam.distance
+	cam.distance = clampf(5.0 + c.height() * 1.6, 6.0, 16.0)
+	cam.pitch = deg_to_rad(14.0)
+	c.show_emote("heart", 1.6)
+	await get_tree().create_timer(1.4).timeout
 	c.model.pose = "sad"
 	c.set_crying(true)
 	await get_tree().create_timer(0.8).timeout
@@ -438,6 +448,8 @@ func start_farewell(by: Node3D) -> void:
 	_play_music("farewell_music")
 	await get_tree().create_timer(3.2).timeout
 	c.voice("whimper", -3.0)
+	cam.distance = far
+	cam.pitch = deg_to_rad(28.0)
 	balloon.burn(2.5)
 	var drift := Vector3(-18.0, 0.0, 26.0).rotated(Vector3.UP, _rng.randf_range(-0.5, 0.5))
 	var up := balloon.create_tween()
@@ -490,6 +502,13 @@ func _finish(f: Dictionary) -> void:
 		"fall_penalty": upbringing.fall_penalty(), "points": progress.points, "gained": gained,
 		"rank": progress.rank_name(), "rank_up": progress.rank_name() != before_rank, "next_rank_at": progress.next_rank_at(),
 		"album": progress.album.size(), "acorns_gained": acorns_gained, "acorns": eco.acorns if eco else 0,
+		"scrap": {
+			"name": f["name"], "species": f["species"], "trait": f["trait"], "seed": int(f.get("seed", 0)),
+			"height": float(f.get("height", 1.0)), "age": float(f.get("age", 0.0)), "score": total, "stars": upbringing.stars(),
+			"quirks": f.get("quirks", []), "favourite": f.get("favourite", ""), "cycle": cycle,
+			"events": f.get("events", []) + (["Took %d tumble%s off the edge." % [upbringing.falls.size(), "" if upbringing.falls.size() == 1 else "s"]] if upbringing.falls.size() > 0 else []),
+			"date": Time.get_date_string_from_system(),
+		},
 	}
 	_set_phase("summary")
 	summary_ready.emit(_last_result)
@@ -605,7 +624,7 @@ func _creature_info() -> Dictionary:
 func net_state() -> Dictionary:
 	var d := {"ph": phase, "cy": cycle}
 	if egg and is_instance_valid(egg):
-		d["egg"] = {"pal": egg.palette_index}
+		d["egg"] = {"pal": egg.palette_index, "hue": egg.hue_value, "sc": egg.shell_scale}
 	if creature and is_instance_valid(creature):
 		d["cr"] = _creature_info()
 	if _balloon and is_instance_valid(_balloon):
@@ -650,7 +669,7 @@ func net_apply(d: Dictionary) -> void:
 
 func _mirror_egg(ei: Dictionary) -> void:
 	egg = Egg.new()
-	egg.setup(resolver, int(ei.get("pal", 0)))
+	egg.setup(resolver, int(ei.get("pal", 0)), float(ei.get("hue", -1.0)), float(ei.get("sc", 1.0)))
 	egg.zones = diorama.zones
 	egg.ice_bath = diorama.ice_bath
 	diorama.ice_bath.egg = egg

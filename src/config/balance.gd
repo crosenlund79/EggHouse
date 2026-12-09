@@ -94,6 +94,13 @@ const UPGRADE_COSTS := {
 	"tools": [15, 35],
 }
 
+# --- Accelerated playtest (M003): simulation speeds (dev mode, host only)
+const SPEEDS := [1.0, 2.0, 5.0, 10.0, 20.0]
+
+# --- Weather (M003) ------------------------------------------------------
+const WEATHER_MIN_SECONDS := 120.0        # simulated seconds per weather spell
+const WEATHER_MAX_SECONDS := 240.0
+
 
 static func scaled(delta: float) -> float:
 	return delta * time_scale

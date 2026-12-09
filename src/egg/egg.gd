@@ -235,7 +235,7 @@ static func assist_direction(pos: Vector3, dir: Vector3, space: PhysicsDirectSpa
 		var half: float = g[2]
 		var rel := p - gp
 		var along := rel.dot(inward)
-		if along < -2.6 or along > 1.0 or d2.dot(inward) < 0.3:
+		if along < -2.6 or along > 1.0 or d2.dot(inward) < 0.5:
 			continue
 		var lateral := rel - inward * along
 		if lateral.length() > half + 1.4:

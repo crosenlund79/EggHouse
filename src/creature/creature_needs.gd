@@ -45,12 +45,12 @@ func step(delta: float, growth: float, ctx: Dictionary = {}) -> void:
 	hunger -= delta / Balance.HUNGER_SECONDS * size * float(appetite.get("hunger", 1.0))
 	thirst -= delta / Balance.THIRST_SECONDS * size * float(appetite.get("thirst", 1.0))
 	if asleep:
-		rest += delta / Balance.REST_RECOVER_SECONDS
+		rest += delta / Balance.REST_RECOVER_SECONDS * float(ctx.get("rest_mul", 1.0))
 		thirst += delta / Balance.THIRST_SECONDS * 0.5  # sleep drains thirst more slowly
 	else:
 		rest -= delta / Balance.REST_SECONDS * float(appetite.get("rest", 1.0)) * (1.6 if ctx.get("playing", false) else 1.0)
-	clean -= delta / Balance.CLEAN_SECONDS * (2.0 if ctx.get("playing", false) else 1.0) * (1.5 if ctx.get("mess_nearby", false) else 1.0)
-	trust -= delta / Balance.TRUST_DECAY_SECONDS * (0.0 if ctx.get("company", false) else 1.0)
+	clean -= delta / Balance.CLEAN_SECONDS * float(appetite.get("clean", 1.0)) * (2.0 if ctx.get("playing", false) else 1.0) * (1.5 if ctx.get("mess_nearby", false) else 1.0)
+	trust -= delta / Balance.TRUST_DECAY_SECONDS * float(appetite.get("trust", 1.0)) * (0.0 if ctx.get("company", false) else 1.0)
 	hunger = clampf(hunger, 0.0, 1.0)
 	thirst = clampf(thirst, 0.0, 1.0)
 	rest = clampf(rest, 0.0, 1.0)

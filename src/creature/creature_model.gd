@@ -15,6 +15,14 @@ var tail: Node3D
 var top: Node3D            # crest / flower that sways
 var emote_anchor: Node3D
 var eyes: Array[Node3D] = []
+var brows: Array[Node3D] = []
+## A short-lived facial expression on top of the pose: "mischief" (narrowed
+## eyes, brows down, a wiggle), "disgust" (squeezed eyes, brows knotted),
+## "surprise" (wide eyes, brows up). Set with express().
+var expression := ""
+var _expr_t := 0.0
+var _expr_w := 0.0
+var _brow_col := Color(0.3, 0.22, 0.2)
 var ears: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var wings: Array[Node3D] = []
@@ -47,6 +55,7 @@ func build(species_id: String, seed_value: int) -> void:
 	var accent: Color = info["accent"]
 	var detail: Color = info["detail"]
 	body = _pivot(self, Vector3.ZERO)
+	_brow_col = detail.darkened(0.35)
 	match species:
 		"snootle":
 			_build_snootle(col, accent, detail)
@@ -229,6 +238,15 @@ func _add_eyes(parent: Node3D, pos: Vector3, r: float, pupil: Color) -> void:
 		ek.add_blob(MeshKit.xf_at(Vector3(r * 0.2, r * 0.25, r * 0.6)), Vector3(r * 0.2, r * 0.2, r * 0.1), Color(1, 1, 1), 0, 0.0)
 		_mesh(e, ek)
 		eyes.append(e)
+		# a small brow above each eye carries most of the emotion
+		var lift := 0.92 if species == "snootle" else 1.22
+		var b := _pivot(parent, Vector3(sx * pos.x, pos.y + r * lift, pos.z + (r * 0.25 if species == "snootle" else -r * 0.05)))
+		var bk := MeshKit.new()
+		bk.jitter = 0.0
+		bk.add_blob(Transform3D(), Vector3(r * 0.85, r * 0.2, r * 0.3), _brow_col, 1, 0.0)
+		_mesh(b, bk)
+		b.set_meta("base_y", b.position.y)
+		brows.append(b)
 
 
 func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
@@ -285,6 +303,11 @@ func _make_tears() -> GPUParticles3D:
 
 func cry(on: bool) -> void:
 	tears.emitting = on
+
+
+func express(kind: String, seconds := 1.6) -> void:
+	expression = kind
+	_expr_t = seconds
 
 
 # --- animation --------------------------------------------------------------
@@ -380,9 +403,31 @@ func animate(delta: float, walk_amount: float) -> bool:
 		_blink = _rng.randf_range(1.8, 4.5)
 	open = minf(open, lerpf(1.0, 0.08, sleep))
 	open = minf(open, lerpf(1.0, 0.32, maxf(happy, groom) * 0.9))
+	_expr_t -= delta
+	_expr_w = move_toward(_expr_w, 1.0 if _expr_t > 0.0 else 0.0, delta * 6.0)
+	if _expr_w <= 0.0:
+		expression = ""
+	var mis := _expr_w if expression == "mischief" else 0.0
+	var dis := _expr_w if expression == "disgust" else 0.0
+	var sur := _expr_w if expression == "surprise" else 0.0
+	open = minf(open, lerpf(1.0, 0.45, mis))
+	open = minf(open, lerpf(1.0, 0.2, dis))
+	if sur > 0.0 and _blink >= 0.12:
+		open = lerpf(open, 1.2, sur)
 	for i in eyes.size():
 		eyes[i].scale.y = open
 		eyes[i].rotation.z = (0.3 if i == 0 else -0.3) * sad
+	# brows: inner ends up when sad, down for mischief and disgust, raised
+	# when happy or surprised (i == 0 is the creature's right-hand eye)
+	for i in brows.size():
+		var side := 1.0 if i == 0 else -1.0
+		var tilt := 0.45 * sad - 0.4 * mis - 0.5 * dis + 0.08 * happy
+		brows[i].rotation.z = side * tilt
+		var by: float = brows[i].get_meta("base_y", brows[i].position.y)
+		brows[i].position.y = by + (0.03 * happy + 0.06 * sur - 0.02 * mis - 0.02 * dis - 0.03 * sleep) * (1.0 if species != "moomph" else 1.3)
+		brows[i].scale = Vector3.ONE * (1.0 - 0.4 * sleep)
+	if mis > 0.0:
+		head.rotation.z += sin(_t * 7.0) * 0.08 * mis
 	if mouth:
 		var m := maxf(talk, eat * absf(sin(_t * 9.0)))
 		mouth.scale = Vector3(1.0 + m * 0.2, 1.0 + m * 1.4, 1.0 + m * 0.1)

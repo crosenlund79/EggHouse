@@ -20,3 +20,4 @@ Thumbs.db
 *.dmg
 *.app/
 /override.cfg
+__pycache__/

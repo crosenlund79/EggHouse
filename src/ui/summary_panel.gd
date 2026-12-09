@@ -91,9 +91,12 @@ func show_result(r: Dictionary) -> void:
 	_label(rank_line, 15, Color(0.4, 0.3, 0.26), true)
 	if r.get("rank_up", false):
 		_label("New rank! Rarer egg patterns will appear.", 14, Color(0.75, 0.45, 0.3), true)
+	if r.has("acorns_gained"):
+		_label("+%d acorns for the homestead  ·  purse: %d" % [int(r["acorns_gained"]), int(r.get("acorns", 0))], 15, Color(0.62, 0.42, 0.2), true)
+	_label("Pasted into the scrapbook by the cottage door.", 13, Color(0.55, 0.45, 0.4), true)
 	_label(_closing_line(int(r["total"]), r["name"]), 14, Color(0.55, 0.45, 0.4), true)
 	var b2 := Button.new()
-	b2.text = "Find another mysterious egg"
+	b2.text = "Continue · a new egg waits at the cart by the gate"
 	b2.custom_minimum_size = Vector2(0, 46)
 	b2.add_theme_font_size_override("font_size", 18)
 	var n := StyleBoxFlat.new()

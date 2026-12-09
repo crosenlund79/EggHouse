@@ -30,6 +30,8 @@ const BINDINGS := {
 	"toggle_fullscreen": [KEY_F11],
 	"menu": [KEY_ESCAPE],
 	"dev_panel": [KEY_F3],
+	"speed_down": [KEY_F5],
+	"speed_up": [KEY_F6],
 }
 
 

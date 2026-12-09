@@ -11,6 +11,8 @@ const L := preload("res://src/world/layout.gd")
 
 var resolver: AssetResolver
 var atmosphere: Atmosphere
+var weather: Weather
+var scrapbook: Scrapbook
 var diorama: Diorama
 var homestead: Homestead
 var nav := NavGrid.new()
@@ -52,6 +54,8 @@ func _ready() -> void:
 	for a in args:
 		if a == "--dev":
 			dev_enabled = true
+		if a.begins_with("--speed="):
+			Balance.time_scale = clampf(float(a.trim_prefix("--speed=")), 0.0, 20.0)
 		if a.begins_with("--shots") or a.begins_with("--autoplay") or a.begins_with("--lifecycle") or a.begins_with("--view"):
 			scripted_run = true
 		if scripted_run or a.begins_with("--netbot") or a.begins_with("--savetest"):
@@ -138,8 +142,36 @@ func _ready() -> void:
 	life.egg_changed.connect(_on_egg_changed)
 	life.creature_changed.connect(_on_creature_changed)
 	life.summary_ready.connect(func(r: Dictionary) -> void:
+		if not Net.is_client() and r.has("scrap"):
+			scrapbook.add_entry(r["scrap"])
+			_mark_dirty()
 		net_show_summary(r)
 		NetSync.fx(self, "net_show_summary", [r]))
+	weather = Weather.new()
+	add_child(weather)
+	weather.life = life
+	weather.homestead = homestead
+	weather.build(atmosphere, resolver)
+	weather.changed.connect(_on_weather_changed)
+	# scripted runs are reproducible: calm weather unless one is asked for
+	var wx := "overcast" if bot_run else ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--weather="):
+			wx = a.trim_prefix("--weather=")
+	if wx != "":
+		weather.set_weather(wx, true)
+		weather.snap()
+	_on_weather_changed(weather.model.kind)
+	_on_speed_changed()
+	scrapbook = Scrapbook.new()
+	scrapbook.resolver = resolver
+	add_child(scrapbook)
+	scrapbook.build(life)
+	scrapbook.rename_requested.connect(func(nm: String) -> void:
+		if Net.is_client():
+			NetSync.request("rename", [nm])
+		else:
+			rename_creature(nm))
 	NetSync.reg(self, "main")
 	net.sync.close_static()
 	if Net.is_client():
@@ -170,7 +202,7 @@ func _ready() -> void:
 	if dev_enabled:
 		dev_panel = DevPanel.new()
 		add_child(dev_panel)
-		dev_panel.build(life)
+		dev_panel.build(life, self)
 	menu = MainMenu.new()
 	add_child(menu)
 	menu.progress = life.progress
@@ -319,6 +351,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		GameSettings.save_settings()
 	elif event.is_action_pressed("dev_panel") and dev_panel:
 		dev_panel.toggle()
+	elif (event.is_action_pressed("speed_up") or event.is_action_pressed("speed_down")) and dev_enabled:
+		var i := Balance.SPEEDS.find(Balance.time_scale)
+		i = clampi((i if i >= 0 else 0) + (1 if event.is_action_pressed("speed_up") else -1), 0, Balance.SPEEDS.size() - 1)
+		set_speed(Balance.SPEEDS[i])
 	Net.actor = null
 
 
@@ -471,6 +507,25 @@ func _on_eco_changed() -> void:
 	_mark_dirty()
 
 
+const WEATHER_LINES := {
+	"sun": "The sun comes out. The greenhouse warms up nicely.",
+	"overcast": "Clouds roll in. A mild, grey spell.",
+	"rain": "Rain! It waters the garden beds and tops up the trough.",
+	"frost": "A frost settles. Out in the open the egg cools quickly.",
+	"fog": "A soft fog drifts across the homestead.",
+	"wind": "The wind picks up. Warmth comes and goes faster out in the open.",
+}
+const WEATHER_ICONS := {"sun": "☀", "overcast": "☁", "rain": "☂", "frost": "❄", "fog": "≋", "wind": "≈"}
+
+
+func _on_weather_changed(kind: String) -> void:
+	apply_world_effects()
+	hud.set_status_line("weather", "%s %s" % [WEATHER_ICONS.get(kind, ""), weather.label()], Color(0.3, 0.36, 0.45), Color(0.93, 0.96, 1.0, 0.8))
+	if Engine.get_process_frames() > 30:
+		hud.toast(WEATHER_LINES.get(kind, ""), 3.5)  # each gardener's own screen
+	_mark_dirty()
+
+
 ## Upgrade (and weather) effects on the care stations' temperatures.
 func apply_world_effects() -> void:
 	var gh := diorama.greenhouse_zone
@@ -479,8 +534,8 @@ func apply_world_effects() -> void:
 	gh.rate = [0.045, 0.05, 0.085][g]
 	var nest_zone: TemperatureZone = diorama.nest.zone
 	nest_zone.insulation_factor = [0.12, 0.08, 0.05][Economy.lvl("bedding")]
-	if has_method("_weather_effects"):
-		call("_weather_effects")
+	if weather:
+		weather.adjust_greenhouse(gh)
 
 
 ## Opens a panel on the screen of the gardener who asked for it.
@@ -496,8 +551,7 @@ func open_board() -> void:
 
 
 func open_scrapbook() -> void:
-	if has_node("Scrapbook"):
-		get_node("Scrapbook").call("open")
+	scrapbook.open()
 
 
 func buy_upgrade(id: String) -> void:
@@ -532,6 +586,47 @@ func net_request_extra(p: Player, kind: String, args: Array) -> void:
 				buy_upgrade(str(args[0]))
 		"new_egg":
 			life.request_new_egg()
+		"rename":
+			if args.size() > 0:
+				rename_creature(str(args[0]))
+
+
+## Accelerated playtest: simulation speed only (needs, incubation, growth,
+## plants, weather, timers). Movement, camera, physics, animation and audio
+## stay at normal speed. In LAN play the host decides.
+func set_speed(s: float) -> void:
+	if Net.is_client():
+		hud.toast("The host controls the playtest speed.", 2.5)
+		return
+	Balance.time_scale = s
+	_on_speed_changed()
+
+
+func _on_speed_changed() -> void:
+	var ts := Balance.time_scale
+	hud.set_status_line("speed", "" if is_equal_approx(ts, 1.0) else "⏩ Playtest ×%s" % str(snappedf(ts, 0.1)).trim_suffix(".0"), Color(0.55, 0.25, 0.1), Color(1.0, 0.86, 0.62, 0.92))
+
+
+func net_state() -> Dictionary:
+	return {"ts": Balance.time_scale}
+
+
+func net_apply(d: Dictionary) -> void:
+	var ts := float(d.get("ts", 1.0))
+	if not is_equal_approx(ts, Balance.time_scale):
+		Balance.time_scale = ts
+		_on_speed_changed()
+
+
+func rename_creature(nm: String) -> void:
+	var c := life.creature
+	if c == null or not is_instance_valid(c) or nm == "" or nm == c.creature_name:
+		return
+	c.creature_name = nm
+	notify("Your creature is now called %s." % nm, 3.0)
+	if scrapbook.visible:
+		scrapbook.open()
+	_mark_dirty()
 
 
 func _mark_dirty() -> void:
@@ -547,8 +642,8 @@ func save_world() -> void:
 		"life": life.save_state(),
 		"home": homestead.save_state(),
 	}
-	if has_method("_weather_save"):
-		data["weather"] = call("_weather_save")
+	data["weather"] = weather.save_state()
+	data["scrapbook"] = scrapbook.to_save()
 	SaveGame.write(data)
 
 
@@ -560,8 +655,10 @@ func _load_world() -> bool:
 		return false
 	eco.from_dict(d.get("eco", {}))
 	homestead.load_state(d.get("home", {}))
-	if d.has("weather") and has_method("_weather_load"):
-		call("_weather_load", d["weather"])
+	if d.has("weather"):
+		weather.load_state(d["weather"])
+	var sb: Array = d.get("scrapbook", [])
+	scrapbook.from_save(sb)
 	if not life.load_state(d.get("life", {})):
 		return false
 	print("EggHouse: homestead restored from ", SaveGame.path)

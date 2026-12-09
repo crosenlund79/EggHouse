@@ -1,10 +1,13 @@
 class_name DevPanel
 extends CanvasLayer
 ## Developer controls (F3; available with `-- --dev` or in debug builds):
-## time scale, complete incubation, choose the next species, advance growth,
-## adjust needs and learned behaviour, add points, trigger the farewell.
+## playtest speed (also F5/F6), complete incubation, choose the next species,
+## advance growth, adjust needs, trust and learned behaviour, replenish
+## food and water, acorns, upgrades, weather, recover tools, farewell.
+## In LAN play these act on the host's world only (the guest sees a note).
 
 var life: LifeCycle
+var main: Node
 var _box: VBoxContainer
 var _status: Label
 var _sliders := {}
@@ -13,8 +16,9 @@ var _species_btn: Button
 var _refresh := 0.0
 
 
-func build(lc: LifeCycle) -> void:
+func build(lc: LifeCycle, main_node: Node) -> void:
 	life = lc
+	main = main_node
 	name = "DevPanel"
 	layer = 18
 	visible = false
@@ -41,9 +45,13 @@ func build(lc: LifeCycle) -> void:
 	sc.add_child(_box)
 	_lbl("DEV TOOLS  (F3)", 14, Color(1, 0.8, 0.5))
 	_status = _lbl("", 11, Color(0.85, 0.85, 0.9))
+	if Net.is_client():
+		_lbl("LAN guest: the host's dev tools drive the shared world.", 12, Color(1, 0.85, 0.7))
+		return
+	_lbl("Playtest speed (F5 / F6)", 12, Color(1, 0.9, 0.7))
 	var row := _row()
-	for s in [1.0, 5.0, 20.0, 60.0]:
-		_btn(row, "×%d" % int(s), func() -> void: Balance.time_scale = s)
+	for s: float in Balance.SPEEDS:
+		_btn(row, "×%d" % int(s), func() -> void: main.set_speed(s))
 	_btn(_box, "Complete incubation (hatch)", func() -> void: life.dev_complete_incubation())
 	_species_btn = _btn(_box, "Next species: random", _cycle_species)
 	row = _row()
@@ -88,6 +96,18 @@ func build(lc: LifeCycle) -> void:
 			life.dev_skip_to_full_growth()
 			if life.players.size() > 0:
 				life.start_farewell(life.players[0]))
+	_lbl("Homestead", 12, Color(1, 0.9, 0.7))
+	row = _row()
+	_btn(row, "Replenish food+water", func() -> void: main.homestead.replenish())
+	_btn(row, "Recover tools", func() -> void: main.homestead.recover_tools())
+	row = _row()
+	_btn(row, "+50 acorns", func() -> void: main.eco.earn(50, "dev"))
+	_btn(row, "Unlock upgrades", func() -> void: _all_upgrades(true))
+	_btn(row, "Reset upgrades", func() -> void: _all_upgrades(false))
+	row = _row()
+	for k: String in WeatherModel.KINDS:
+		_btn(row, k.substr(0, 4), func() -> void: main.weather.set_weather(k, true))
+	_btn(_box, "Weather: back to automatic", func() -> void: main.weather.model.locked = false)
 	_btn(_box, "New egg now (skips the creature)", func() -> void:
 		if life.creature:
 			life.creature.queue_free()
@@ -124,6 +144,12 @@ func _btn(parent: Control, t: String, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
+
+
+func _all_upgrades(on: bool) -> void:
+	var eco: Economy = main.eco
+	for id: String in Balance.UPGRADE_COSTS:
+		eco.set_level(id, eco.max_level(id) if on else 0)
 
 
 func _cycle_species() -> void:

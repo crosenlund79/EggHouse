@@ -59,6 +59,16 @@ func steal() -> String:
 	return kind
 
 
+## A poorly-mannered creature digs in the bed: the crop is set back
+## (bigger creatures dig deeper). True if there was anything to dig up.
+func dig_up(depth: float) -> bool:
+	if stage != Stage.GROWING or growth < 0.12:
+		return false
+	growth = maxf(0.0, growth - depth)
+	_refresh(true)
+	return true
+
+
 func needs_water() -> bool:
 	return stage == Stage.GROWING and moisture <= 0.05
 

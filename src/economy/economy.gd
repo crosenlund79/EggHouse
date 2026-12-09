@@ -136,6 +136,9 @@ func net_state() -> Dictionary:
 
 func net_apply(d: Dictionary) -> void:
 	var before := to_dict()
+	var had := acorns
 	from_dict(d)
 	if before != to_dict():
+		if acorns > had:
+			earned.emit(acorns - had, "")
 		changed.emit()

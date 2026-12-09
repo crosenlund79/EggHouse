@@ -33,6 +33,11 @@ var scripted := false       # true while a cinematic controls the creature
 var grounded := true        # false while carried (balloon basket)
 var state := "idle"
 var favourite := "carrot"
+var disliked := "turnip"
+var carrying := {}           # an item held in the mouth (helping or pilfering)
+## Current weather ("sun", "overcast", "rain", "frost", "fog", "wind"), set
+## by the weather system; warmth lovers and cool lovers react to it.
+static var weather := "overcast"
 var stats := {"commands": 0, "obeyed": 0, "rewarded": 0, "pranks": 0, "potty_misses": 0, "bowl_meals": 0, "snatches": 0}
 
 var _rng := RandomNumberGenerator.new()
@@ -67,6 +72,8 @@ var _repath_t := 0.0
 var _blocked_t := 0.0
 var _in_bed := false
 var _snatch_cool := 0.0
+var _prank_cool := 20.0
+var _carry_visual: Node3D
 
 
 func setup(species: String, nm: String, trait_name: String, seed_value: int, res: AssetResolver, grid: NavGrid, homestead: Node) -> void:
@@ -81,6 +88,16 @@ func setup(species: String, nm: String, trait_name: String, seed_value: int, res
 	mind = CreatureMind.new(trait_name, seed_value)
 	needs.appetite = Species.info(species).get("appetite", {})
 	favourite = Items.VEG_KINDS[_rng.randi() % Items.VEG_KINDS.size()]
+	disliked = favourite
+	while disliked == favourite and Items.VEG_KINDS.size() > 1:
+		disliked = Items.VEG_KINDS[_rng.randi() % Items.VEG_KINDS.size()]
+	# personality tunes the species' base rhythm
+	var ap: Dictionary = Species.info(species).get("appetite", {}).duplicate()
+	ap["hunger"] = float(ap.get("hunger", 1.0)) * lerpf(0.8, 1.3, mind.facet("appetite"))
+	ap["rest"] = float(ap.get("rest", 1.0)) * lerpf(0.85, 1.2, mind.facet("sleepy"))
+	ap["clean"] = lerpf(1.25, 0.8, mind.facet("tidy"))
+	ap["trust"] = lerpf(0.7, 1.4, mind.facet("cuddly"))
+	needs.appetite = ap
 	collision_layer = 64
 	collision_mask = 0
 	sync_to_physics = false
@@ -207,6 +224,12 @@ func show_text_emote(text: String, seconds := 2.0, col := Color(1, 1, 1)) -> voi
 		NetSync.fx(self, "show_text_emote", [text, seconds, col])
 
 
+## A short facial expression (mischief, disgust, surprise), echoed to guests.
+func express(kind: String, seconds := 1.6) -> void:
+	model.express(kind, seconds)
+	NetSync.fx(self, "express", [kind, seconds])
+
+
 ## A gardener gives affection. Returns true if it was welcome.
 func pet(by: Node3D) -> bool:
 	if scripted:
@@ -224,8 +247,18 @@ func pet(by: Node3D) -> bool:
 		say_once("%s is still a little shy. Keep being gentle." % creature_name)
 		needs.trust = minf(1.0, needs.trust + 0.01)
 		return false
-	var gain := 0.12 / (1.0 + _pet_heat)
+	var cuddly := mind.facet("cuddly")
+	if cuddly < 0.3 and _pet_heat > 0.5 and _rng.randf() < 0.5:
+		show_text_emote("hmph", 1.4, Color(0.9, 0.9, 1.0))
+		express("disgust", 1.2)
+		_go(global_position + (global_position - by.global_position).normalized() * 2.5, 1.0, Callable())
+		if mind.discover("cuddly", "likes a little personal space"):
+			say_once("%s has had enough cuddles for now. It likes a little personal space." % creature_name)
+		return false
+	var gain := 0.12 / (1.0 + _pet_heat) * lerpf(0.7, 1.4, cuddly)
 	_pet_heat += 0.6
+	if cuddly > 0.7 and mind.discover("cuddly", "leans into every cuddle"):
+		say_once("%s leans into the cuddle and won't let go. A real cuddle-bug." % creature_name)
 	needs.cheer(gain)
 	needs.trust = minf(1.0, needs.trust + 0.025 * (1.0 - needs.trust * 0.5) / (1.0 + _pet_heat * 0.3))
 	show_emote("heart", 1.6)
@@ -251,7 +284,7 @@ func feed_by_hand(by: Node3D, item: Dictionary) -> void:
 ## Brushing or washing.
 func groom(by: Node3D, kind: String) -> void:
 	_face(by.global_position)
-	var chance := mind.obey_chance("groom", needs.trust, needs.happy) + 0.15
+	var chance := mind.obey_chance("groom", needs.trust, needs.happy) + 0.15 + (mind.facet("tidy") - 0.5) * 0.3
 	if state == "sleep":
 		chance += 0.2
 	if mind.roll(chance):
@@ -260,6 +293,8 @@ func groom(by: Node3D, kind: String) -> void:
 		needs.cheer(0.05)
 		mind.reinforce("groom", Balance.ROUTINE_GAIN * 2.0)
 		_open_reward("groom")
+		if mind.facet("tidy") > 0.68 and mind.discover("tidy", "adores being brushed"):
+			say_once("%s closes its eyes and purrs through the whole grooming. It adores being clean." % creature_name)
 		show_emote("clean", 1.8)
 		sfx("wash" if kind == "wash" else "brush", -3.0)
 		_act("groom", 2.2, Callable(), true)
@@ -285,6 +320,9 @@ func command(by: Node3D, cmd: String) -> void:
 		chance *= 0.4
 	var obeyed := mind.roll(chance)
 	mind.note_command(skill, obeyed)
+	if not obeyed and cmd != "bed" and state != "sleep" and mind.facet("sleepy") > 0.55 and _rng.randf() < 0.35:
+		_fake_sleep()
+		return
 	if not obeyed:
 		show_text_emote("?", 1.6, Color(1, 0.95, 0.7))
 		var excuses := {
@@ -366,7 +404,8 @@ func _simulate(sim: float) -> void:
 		if p.global_position.distance_to(global_position) < 7.0:
 			company = true
 	needs.asleep = state == "sleep"
-	needs.step(sim, growth, {"playing": state in ["chase", "zoomies", "play"], "mess_nearby": home.droppings_near(global_position, 6.0) > 0 if home else false, "company": company})
+	_prank_cool -= sim
+	needs.step(sim, growth, {"rest_mul": 1.0 + (0.35 * Economy.lvl("sleeping") if _in_bed else 0.0), "playing": state in ["chase", "zoomies", "play"], "mess_nearby": home.droppings_near(global_position, 6.0) > 0 if home else false, "company": company})
 	var rate := 0.45 + 0.85 * needs.wellbeing()
 	var before := stage()
 	growth = minf(1.0, growth + sim / Balance.GROWTH_SECONDS * rate)
@@ -408,6 +447,7 @@ func _check_stage() -> void:
 			stage_changed.emit(s)
 			sfx("stage_up", -2.0)
 			show_emote("sparkle", 2.5)
+			express("surprise", 1.5)
 
 
 func _move(delta: float) -> float:
@@ -530,6 +570,11 @@ func _think(delta: float) -> void:
 			model.pose = "sleep"
 			if needs.rest >= 0.97 or _t > 240.0:
 				_wake()
+		"fakesleep":
+			model.pose = "sleep"
+			if _t > _dur:
+				show_text_emote("…!", 1.2, Color(1, 0.95, 0.7))
+				_set_state("idle")
 		"beg":
 			model.pose = "beg"
 			_watch_players()
@@ -553,6 +598,8 @@ func _decide() -> void:
 	_decide_in = _rng.randf_range(2.0, 5.0)
 	_follow = null
 	_speed_mul = 1.0
+	if not carrying.is_empty():
+		_drop_carry()
 	var n := needs
 	if _potty_due:
 		_go_potty()
@@ -563,17 +610,34 @@ func _decide() -> void:
 	var hungry := n.hunger < Balance.NEED_LOW
 	var thirsty := n.thirst < Balance.NEED_LOW
 	# mischief, weighted by personality and (lack of) manners
-	var ctx := {
-		"hungry": hungry,
-		"ripe_veg": home.ripe_plot(global_position) != null,
-		"knockables": home.random_knockable(global_position, 14.0) != null,
-		"tired": n.rest < 0.4,
-		"lonely": n.happy < 0.45,
-	}
-	if _rng.randf() < mind.misbehave_chance(n.happy, n.trust) * 0.55:
-		var prank := mind.choose_prank(ctx)
-		if prank != "" and _do_prank(prank):
-			return
+	if _comfort_check():
+		return
+	var toys: Array = home.toys()
+	if _prank_cool <= 0.0:
+		var ctx := {
+			"hungry": hungry,
+			"ripe_veg": home.ripe_plot(global_position) != null,
+			"knockables": home.random_knockable(global_position, 14.0) != null,
+			"tired": n.rest < 0.4,
+			"lonely": n.happy < 0.45,
+			"tool": home.loose_item(global_position, 16.0, ["bucket", "brush", "scoop"], false) != null,
+			"dig": home.growing_plot(global_position) != null,
+			"bowl_food": home.bowl.has_food() and not hungry,
+			"growth": growth,
+			"sleep_lvl": Economy.lvl("sleeping"),
+		}
+		# a playground gives boundless energy somewhere harmless to go
+		var outlet := 0.8 if not toys.is_empty() else 1.0
+		if _rng.randf() < mind.misbehave_chance(n.happy, n.trust) * 0.55 * outlet:
+			var prank := mind.choose_prank(ctx)
+			if prank != "" and _do_prank(prank):
+				if prank != "whine":
+					sfx("mischief", -9.0)
+					express("mischief", 2.2)
+				_prank_cool = _rng.randf_range(18.0, 40.0) * (1.4 - mind.mischief * 0.6)
+				return
+	if _help_check():
+		return
 	if thirsty and n.thirst <= n.hunger:
 		if home.trough.has_water():
 			_go(home.trough.approach_point(global_position), 1.1, _drink_trough, 0.5 + radius() * 0.6)
@@ -598,12 +662,29 @@ func _decide() -> void:
 	if n.rest < 0.45 and mind.laziness > 0.5 and _rng.randf() < 0.4:
 		_go_to_bed(false)
 		return
+	if n.clean < 0.45 and mind.facet("tidy") > 0.65 and _rng.randf() < 0.3:
+		needs.clean = minf(1.0, needs.clean + 0.06)
+		_act("groom", 2.6, Callable())
+		if mind.discover("tidy", "keeps itself spotless"):
+			say_once("%s licks its paws and tidies itself up. It hates being grubby." % creature_name)
+		return
+	if mind.facet("tidy") < 0.35 and n.clean > 0.3 and _rng.randf() < 0.07:
+		needs.clean = maxf(0.0, needs.clean - 0.18)
+		needs.cheer(0.06)
+		show_text_emote("*roll*", 1.8, Color(0.85, 0.7, 0.5))
+		voice("playful", -3.0)
+		_act("play", 2.4, Callable())
+		if mind.discover("tidy", "loves rolling in the dirt"):
+			say_once("%s rolls around in the dirt, utterly delighted. So much for the bath." % creature_name)
+		return
 	var w := {
 		"wander": 1.0,
 		"sit": 0.5 + mind.laziness,
-		"visit": 0.4 + n.trust * 1.2 - mind.timidity * 0.4,
-		"play": (0.2 + mind.play_drive) * (1.0 if n.rest > 0.4 else 0.2),
+		"visit": 0.4 + n.trust * 1.2 - mind.timidity * 0.4 + (mind.facet("cuddly") - mind.facet("independent")) * 0.5,
+		"play": (0.2 + mind.play_drive) * (0.6 + mind.facet("energy") * 0.8) * (1.0 if n.rest > 0.4 else 0.2),
 		"sniff": 0.5,
+		"toy": (0.25 + mind.facet("energy") * 0.5 + mind.facet("independent") * 0.5 + mind.manners() * 0.3) * (1.0 if n.rest > 0.35 and not toys.is_empty() else 0.0),
+		"bask": 0.35 if (mind.likes_warm() or mind.likes_cool()) else 0.0,
 	}
 	match mind.weighted_pick(w):
 		"wander":
@@ -620,6 +701,16 @@ func _decide() -> void:
 						voice("happy", -4.0), radius() + 1.3)
 			else:
 				_act("sit", 3.0, Callable())
+		"toy":
+			_use_toy(toys[_rng.randi() % toys.size()])
+		"bask":
+			var warm := mind.likes_warm()
+			_go(nav.random_point(_rng, home.comfort_spot(warm), 1.2, is_big()), 0.9, func() -> void:
+				needs.cheer(0.04)
+				_act("sit" if warm else "happy", _rng.randf_range(4.0, 8.0), Callable())
+				show_text_emote("ahh" if warm else "~", 1.6, Color(1, 0.9, 0.7) if warm else Color(0.75, 0.9, 1.0))
+				if mind.discover("warmth", "basks by the warm greenhouse" if warm else "cools off by the ice pool"):
+					say_once(("%s settles in the warmth by the greenhouse, blissful." if warm else "%s flops down by the cool ice pool. It likes things chilly.") % creature_name))
 		"play":
 			var ball: Node3D = home.free_ball()
 			if ball and ball.global_position.distance_to(global_position) < 16.0:
@@ -681,7 +772,184 @@ func _do_prank(prank: String) -> bool:
 			stats["pranks"] += 1
 			_start_zoomies()
 			return true
+		"steal_tool":
+			var tool: Pickup = home.loose_item(global_position, 16.0, ["bucket", "brush", "scoop"], false)
+			if tool == null:
+				return false
+			stats["pranks"] += 1
+			_go(tool.global_position, 1.3, func() -> void:
+				if not is_instance_valid(tool) or tool.is_queued_for_deletion():
+					return
+				var it: Dictionary = tool.item.duplicate(true)
+				tool.queue_free()
+				set_carry(it)
+				voice("playful")
+				_go(nav.random_point(_rng, global_position, 9.0, is_big()), 1.6, func() -> void:
+					var where: String = home.describe_spot(global_position)
+					_drop_carry()
+					_act("play", 1.5, Callable())
+					say_once("%s ran off with the %s and dropped it %s!" % [creature_name, Items.label(it), where])), radius() + 0.5)
+			return true
+		"dig":
+			var plot: GardenPlot = home.growing_plot(global_position)
+			if plot == null:
+				return false
+			stats["pranks"] += 1
+			var dig_done := func() -> void:
+				if plot.dig_up(0.2 + 0.4 * growth):
+					sfx("dig", -2.0, lerpf(1.2, 0.7, growth))
+					say_once("%s dug up the %s bed! %s" % [creature_name, plot.kind, "Soil everywhere." if is_big() else "The seedlings will need time to recover."])
+			_go(plot.global_position, 1.2, func() -> void: _act("play", 2.4, dig_done, true), 0.4 + radius() + 0.6)
+			return true
+		"hide_food":
+			if not home.bowl.has_food():
+				return false
+			stats["pranks"] += 1
+			_go(home.bowl.approach_point(global_position), 1.2, func() -> void:
+				if not home.bowl.has_food():
+					return
+				set_carry(home.bowl.take_food())
+				voice("playful", -3.0)
+				_go(home.odd_nap_spot(_rng), 1.3, func() -> void:
+					var where: String = home.describe_spot(global_position)
+					var it: Dictionary = carrying
+					_drop_carry()
+					_act("sit", 1.5, Callable())
+					say_once("%s carried its %s off and hid it %s. Saving it for later?" % [creature_name, Items.label(it), where])), 0.5 + radius() * 0.6)
+			return true
+		"block_path":
+			stats["pranks"] += 1
+			_go(home.path_block_spot(_rng), 1.0, func() -> void:
+				_act("sit", _rng.randf_range(12.0, 22.0), Callable())
+				model.pose = "sleep"
+				say_once(("%s flopped down right across the path. Good luck getting past!" if is_big() else "%s lies down in the middle of the path, watching you.") % creature_name))
+			return true
 	return false
+
+
+## Weather and temperature preference: warmth lovers shiver and head for
+## the greenhouse in rain or frost; cool lovers pant in the sun.
+func _comfort_check() -> bool:
+	var cold := weather in ["frost", "rain"]
+	var hot := weather == "sun"
+	if mind.likes_warm() and cold and _rng.randf() < 0.3:
+		show_text_emote("brrr", 1.8, Color(0.75, 0.88, 1.0))
+		voice("sad", -5.0)
+		_go(nav.random_point(_rng, home.comfort_spot(true), 1.2, is_big()), 1.15, func() -> void:
+			needs.cheer(0.05)
+			_act("sit", _rng.randf_range(5.0, 9.0), Callable()))
+		if mind.discover("warmth", "shivers in the cold and seeks the warm greenhouse"):
+			say_once("%s shivers and trots off towards the warm greenhouse. It hates the cold." % creature_name)
+		return true
+	if mind.likes_cool() and hot and _rng.randf() < 0.3:
+		show_text_emote("hah hah", 1.8, Color(1.0, 0.85, 0.6))
+		_go(nav.random_point(_rng, home.comfort_spot(false), 1.2, is_big()), 1.1, func() -> void:
+			needs.cheer(0.05)
+			_act("happy", _rng.randf_range(4.0, 7.0), Callable()))
+		if mind.discover("warmth", "pants in the sun and cools off by the ice pool"):
+			say_once("%s pants in the sunshine and heads for the cool ice pool." % creature_name)
+		return true
+	if mind.likes_cool() and weather == "frost" and _rng.randf() < 0.15:
+		needs.cheer(0.06)
+		voice("playful", -3.0)
+		_act("play", 2.5, Callable())
+		if mind.discover("warmth", "frolics in the frost"):
+			say_once("%s frolics in the frost, perfectly happy in the cold." % creature_name)
+		return true
+	return false
+
+
+## Well-trained creatures lend a paw: tools lying about go back to their
+## spot, dropped food goes into the bowl or the pantry.
+func _help_check() -> bool:
+	var m := mind.manners()
+	if m < 0.55 or _rng.randf() > 0.3 * m or needs.rest < 0.3:
+		return false
+	var food: Pickup = null
+	if needs.hunger > 0.5:
+		food = home.loose_item(global_position, 14.0, ["food"], false)
+	var tool: Pickup = home.loose_item(global_position, 14.0, ["bucket", "brush", "scoop"], true)
+	var target: Pickup = food if food else tool
+	if target == null:
+		return false
+	_go(target.global_position, 1.1, func() -> void:
+		if not is_instance_valid(target) or target.is_queued_for_deletion():
+			return
+		var it: Dictionary = target.item.duplicate(true)
+		target.queue_free()
+		set_carry(it)
+		var dest: Vector3 = home.bowl.approach_point(global_position) if Items.is_food(it) else Vector3(it.get("home", L.TOOL_RACK))
+		_go(dest, 1.0, func() -> void:
+			if carrying.is_empty():
+				return
+			var where: String = home.deliver(carrying, global_position)
+			set_carry({})
+			stats["helped"] = int(stats.get("helped", 0)) + 1
+			needs.cheer(0.04)
+			show_emote("sparkle", 1.4)
+			voice("happy", -4.0)
+			mind.discover("helpful", "tidies up after the keepers")
+			say_once("%s carried the %s %s. What a helper!" % [creature_name, Items.label(it), where]), radius() + 0.9), radius() + 0.5)
+	return true
+
+
+## Playground toys (built with the playground upgrade): a safe outlet for
+## energy that the creature uses on its own.
+func _use_toy(toy: Dictionary) -> void:
+	var p: Vector3 = toy["pos"]
+	var kind: String = toy["kind"]
+	_go(nav.random_point(_rng, p, 0.6, is_big()), 1.2, func() -> void:
+		_face(p)
+		needs.cheer(0.1)
+		needs.rest = maxf(0.0, needs.rest - 0.02)
+		stats["toy_plays"] = int(stats.get("toy_plays", 0)) + 1
+		match kind:
+			"post":
+				sfx("toy_post", -4.0)
+				_act("play", 3.0, Callable())
+			"tunnel":
+				sfx("toy_tunnel", -4.0)
+				_start_zoomies()
+				_dur = 3.0
+			_:
+				sfx("toy_swing", -4.0)
+				_act("happy", 4.0, Callable())
+		voice("playful", -3.0)
+		show_emote("note", 1.4)
+		if mind.discover("independent", "keeps itself busy at the playground"):
+			say_once("%s found the %s and is having the time of its life." % [creature_name, {"post": "scratching post", "tunnel": "tunnel", "swing": "swing"}.get(kind, "toy")]), radius() + 0.4)
+
+
+func _fake_sleep() -> void:
+	_path.clear()
+	_set_state("fakesleep")
+	_dur = _rng.randf_range(4.0, 7.0)
+	show_text_emote("z z… ?", 2.0, Color(0.8, 0.88, 1.0))
+	if mind.discover("sleepy", "pretends to be asleep when called"):
+		say_once("%s is suddenly, very convincingly, asleep. One eye is open." % creature_name)
+	else:
+		say_once("%s is pretending to sleep again." % creature_name)
+
+
+## Holds an item in its mouth (mirrored to the other gardener).
+func set_carry(it: Dictionary) -> void:
+	carrying = it.duplicate(true)
+	if _carry_visual and is_instance_valid(_carry_visual):
+		_carry_visual.queue_free()
+	_carry_visual = null
+	if not it.is_empty() and model and model.mouth:
+		_carry_visual = Items.make_visual(it)
+		_carry_visual.scale = Vector3.ONE * clampf(0.8 / maxf(height(), 0.3), 0.15, 2.5)
+		_carry_visual.position = Vector3(0, -0.12, 0.08)
+		model.mouth.add_child(_carry_visual)
+	NetSync.fx(self, "set_carry", [carrying])
+
+
+func _drop_carry() -> void:
+	if carrying.is_empty():
+		return
+	Pickup.spawn(home.items_root(), carrying, global_position + transform.basis.z * (radius() + 0.4) + Vector3(0, 0.4, 0), resolver, Vector3(carrying.get("home", global_position)) if carrying.has("home") else Vector3.INF)
+	set_carry({})
 
 
 func _start_zoomies() -> void:
@@ -803,6 +1071,18 @@ func _eat_bowl() -> void:
 
 func _eat_item(it: Dictionary, from_bowl: bool) -> void:
 	var v := Items.food_value(it)
+	var was_hungry := needs.hunger < 0.5
+	if Items.food_contains(it, disliked) and not Items.food_contains(it, favourite) and mind.facet("picky") > 0.45:
+		v *= 0.5
+		show_text_emote("bleh", 1.6, Color(0.75, 0.9, 0.6))
+		express("disgust", 1.8)
+		voice("sad", -5.0)
+		if mind.discover("picky", "turns its nose up at %s" % disliked):
+			say_once("%s pulls a face at the %s and only nibbles. Not a favourite, then." % [creature_name, disliked])
+	elif was_hungry and mind.facet("appetite") > 0.68 and mind.discover("appetite", "wolfs down every meal"):
+		say_once("%s wolfs it down and looks around for seconds. What an appetite!" % creature_name)
+	elif mind.facet("appetite") < 0.32 and mind.discover("appetite", "a dainty nibbler"):
+		say_once("%s nibbles daintily and leaves crumbs. A small appetite." % creature_name)
 	needs.hunger = minf(1.0, needs.hunger + v)
 	needs.cheer(0.06)
 	needs.trust = minf(1.0, needs.trust + 0.015)  # being fed builds a little trust
@@ -810,6 +1090,7 @@ func _eat_item(it: Dictionary, from_bowl: bool) -> void:
 		needs.cheer(Balance.FAVOURITE_BONUS_HAPPY)
 		show_emote("heart", 2.0)
 		say_once("%s loves %s! That's its favourite." % [creature_name, favourite])
+		mind.discover("favourite", "adores %s" % favourite)
 	if _digest < 0.0:
 		_digest = Balance.DIGEST_SECONDS * _rng.randf_range(0.8, 1.2)
 	_path.clear()
@@ -832,7 +1113,7 @@ func _drink_trough() -> void:
 
 func _go_to_bed(commanded: bool) -> void:
 	var bed_ok: bool = home.bedding_clean() > 0.3
-	var willing := commanded or mind.roll(0.3 + 0.7 * mind.skill("bed"))
+	var willing := commanded or mind.roll(0.3 + 0.7 * mind.skill("bed") + 0.12 * Economy.lvl("sleeping"))
 	if not bed_ok and not commanded and _rng.randf() < 0.6:
 		say_once("%s sniffs the dirty bedding and naps elsewhere. Fresh straw would help." % creature_name)
 		willing = false
@@ -894,6 +1175,7 @@ func _reward_check(_rewarded: bool) -> void:
 	mind.reinforce(_reward["skill"], Balance.TRAIN_REWARDED)
 	stats["rewarded"] += 1
 	show_emote("sparkle", 1.6)
+	sfx("learned", -8.0)
 	say_once("%s learned something! (%s)" % [creature_name, CreatureMind.SKILL_LABELS.get(_reward["skill"], _reward["skill"])])
 	_reward = {}
 
@@ -1038,7 +1320,37 @@ func summary() -> Dictionary:
 		"name": creature_name, "species": species_id, "trait": mind.trait_name,
 		"stage": stage(), "stage_name": stage_name(), "growth": growth,
 		"needs": needs.to_dict(), "manners": mind.manners(), "favourite": favourite,
+		"seed": creature_seed, "height": height(), "age": needs.tracked_time,
+		"quirks": mind.discovered.values(), "events": notable_events(),
 	}
+
+
+## A few memorable facts for the scrapbook.
+func notable_events() -> Array[String]:
+	var out: Array[String] = []
+	var pr := int(stats.get("pranks", 0))
+	if pr >= 8:
+		out.append("Pulled %d pranks. A true rascal." % pr)
+	elif pr >= 2:
+		out.append("Got up to mischief %d times." % pr)
+	elif pr == 0:
+		out.append("Never once misbehaved.")
+	var helped := int(stats.get("helped", 0))
+	if helped > 0:
+		out.append("Helped tidy up %d time%s." % [helped, "" if helped == 1 else "s"])
+	var sn := int(stats.get("snatches", 0))
+	if sn > 0:
+		out.append("Snatched food from a keeper's hands %d time%s." % [sn, "" if sn == 1 else "s"])
+	var toys := int(stats.get("toy_plays", 0))
+	if toys > 0:
+		out.append("Played at the playground %d time%s." % [toys, "" if toys == 1 else "s"])
+	var best := ""
+	for sk in CreatureMind.SKILLS:
+		if mind.skill(sk) >= 0.75 and (best == "" or mind.skill(sk) > mind.skill(best)):
+			best = sk
+	if best != "":
+		out.append("Learned: %s." % CreatureMind.SKILL_LABELS.get(best, best).to_lower())
+	return out
 
 
 ## Tears in the balloon basket (mirrored to the other gardener).
@@ -1102,7 +1414,7 @@ func save_state() -> Dictionary:
 	return {
 		"species": species_id, "name": creature_name, "trait": mind.trait_name, "seed": creature_seed,
 		"growth": growth, "needs": needs.to_save(), "skills": mind.skills.duplicate(), "stats": stats.duplicate(),
-		"favourite": favourite, "pos": global_position,
+		"favourite": favourite, "pos": global_position, "disc": mind.discovered.duplicate(), "carry": carrying.duplicate(true),
 	}
 
 
@@ -1116,5 +1428,10 @@ func load_state(d: Dictionary) -> void:
 	for k: String in st:
 		stats[k] = st[k]
 	favourite = str(d.get("favourite", favourite))
+	var disc: Dictionary = d.get("disc", {})
+	mind.discovered = disc.duplicate()
+	var carry: Dictionary = d.get("carry", {})
+	if not carry.is_empty() and home:
+		home.deliver.call_deferred(carry, global_position)
 	_apply_size(true)
 	_stage = stage()

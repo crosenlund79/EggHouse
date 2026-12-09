@@ -53,8 +53,8 @@ const BELL := Vector3(0.0, 0.0, 12.0)
 const EGG_CART := Vector3(3.4, 0.0, 10.8)        # by the gate: buy a new egg
 const EGG_CART_YAW := -0.45
 const PANTRY := Vector3(-12.9, 0.0, -1.5)        # stockpile food next to the hearth
-const UPGRADE_BOARD := Vector3(-5.9, 0.0, -5.3)  # homestead notice board
-const SCRAPBOOK := Vector3(-7.4, 0.0, -4.9)      # lectern by the cottage door
+const UPGRADE_BOARD := Vector3(-5.0, 0.0, -3.8)  # homestead notice board
+const SCRAPBOOK := Vector3(-6.5, 0.0, -3.6)      # lectern by the cottage door
 const PLAYGROUND := Vector3(12.2, 0.0, -1.0)
 const KNOCKABLES := [
 	["flower pot", Vector3(-2.5, 0.0, 3.4)],
@@ -67,7 +67,7 @@ const KNOCKABLES := [
 const RESERVED := [
 	[2.5, 7.0, 1.3], [-11.0, -2.9, 1.4], [-3.6, 8.7, 1.3], [-5.0, 9.6, 0.8],
 	[-1.0, -3.9, 0.9], [7.1, 8.2, 0.8], [2.2, -0.4, 0.5],
-	[3.4, 10.8, 1.8], [-12.9, -1.5, 0.9], [-5.9, -5.3, 0.8], [-7.4, -4.9, 0.7], [12.2, -1.0, 2.6],
+	[3.4, 10.8, 1.8], [-12.9, -1.5, 0.9], [-5.0, -3.8, 0.8], [-6.5, -3.6, 0.7], [12.2, -1.0, 2.6],
 ]
 
 # Paths as Catmull-Rom control points (x, z). Width per path.

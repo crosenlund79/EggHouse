@@ -88,7 +88,7 @@ func _process(delta: float) -> void:
 	if cooking > 0.0 and Net.is_client():
 		_fire.light_energy = 1.2 + sin(Time.get_ticks_msec() * 0.02) * 0.3
 	elif cooking > 0.0:
-		cooking -= delta
+		cooking -= Balance.scaled(delta)
 		_fire.light_energy = 1.2 + sin(Time.get_ticks_msec() * 0.02) * 0.3
 		if cooking <= 0.0:
 			meal = Items.cook(ingredients)

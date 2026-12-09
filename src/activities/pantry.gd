@@ -43,6 +43,15 @@ func build(res: AssetResolver) -> void:
 	Interactable.attach(self, Vector3(0, 0.6, 0.55), 1.4, _action, _use, 1.9)
 
 
+## Stores food without a gardener (a helpful creature). True if it fit.
+func store(it: Dictionary) -> bool:
+	if not Items.is_food(it) or items.size() >= capacity():
+		return false
+	items.append(it.duplicate(true))
+	_refresh()
+	return true
+
+
 func _action(player: Node) -> String:
 	var held: Dictionary = player.held
 	if Items.is_food(held):

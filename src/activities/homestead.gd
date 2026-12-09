@@ -214,6 +214,78 @@ func random_knockable(from: Vector3, r: float) -> Knockable:
 	return c.pick_random() if not c.is_empty() else null
 
 
+## Loose items for helping or pilfering. kinds: item kinds ("food" = any
+## food). away_from_home: only items lying away from their spot.
+func loose_item(from: Vector3, r: float, kinds: Array, away_from_home: bool) -> Pickup:
+	var best: Pickup = null
+	var bd := r
+	for ch in _items_root.get_children():
+		var pk := ch as Pickup
+		if pk == null or pk.is_queued_for_deletion() or not pk.is_inside_tree():
+			continue
+		var k: String = pk.item.get("kind", "")
+		if not (k in kinds or ("food" in kinds and Items.is_food(pk.item))):
+			continue
+		var at_home := pk.global_position.distance_to(pk.home) < 2.0
+		if away_from_home == at_home:
+			continue
+		var d := pk.global_position.distance_to(from)
+		if d < bd:
+			bd = d
+			best = pk
+	return best
+
+
+## Puts a carried item back down (tools on their spot, food in the bowl or
+## the pantry); returns a short phrase for the remark.
+func deliver(item: Dictionary, at: Vector3) -> String:
+	if Items.is_food(item):
+		if not bowl.has_food():
+			bowl.set_food(item)
+			return "into the bowl"
+		if pantry and pantry.store(item):
+			return "into the pantry"
+		Pickup.spawn(_items_root, item, at + Vector3(0, 0.4, 0), resolver)
+		return "at your feet"
+	var hp: Vector3 = item.get("home", L.TOOL_RACK)
+	Pickup.spawn(_items_root, item, _ground(hp) + Vector3(0, 0.25, 0), resolver)
+	return "back to its spot"
+
+
+func growing_plot(from: Vector3) -> GardenPlot:
+	var best: GardenPlot = null
+	var bd := 16.0
+	for p in plots:
+		if p.stage == GardenPlot.Stage.GROWING and p.growth > 0.15:
+			var d := p.global_position.distance_to(from)
+			if d < bd:
+				bd = d
+				best = p
+	return best
+
+
+## A spot on the main path where a big creature lying down is in the way.
+func path_block_spot(rng: RandomNumberGenerator) -> Vector3:
+	var spots := [L.PLAZA + Vector3(0, 0, -1.6), Vector3(-1.2, 0, -2.6), Vector3(4.6, 0, -1.6), Vector3(-2.2, 0, 4.2)]
+	return spots[rng.randi() % spots.size()]
+
+
+## Where a creature that loves warmth or coolness goes to enjoy it.
+func comfort_spot(warm: bool) -> Vector3:
+	if warm:
+		return L.GREENHOUSE + Vector3(0, 0, L.GREENHOUSE_SIZE.y * 0.5 + 1.3)
+	return Vector3(L.ICE_POOL_RECT.position.x + L.ICE_POOL_RECT.size.x * 0.5, 0, L.ICE_POOL_RECT.end.y + 1.2)
+
+
+## Playground toys built so far: [{pos, kind}].
+func toys() -> Array:
+	var out := []
+	for t: Array in UpgradeProps.TOYS:
+		if Economy.lvl("playground") >= int(t[0]):
+			out.append({"pos": t[1], "kind": t[2]})
+	return out
+
+
 func free_ball() -> Node3D:
 	for b in get_tree().get_nodes_in_group("balls"):
 		if b.is_inside_tree():
@@ -533,6 +605,12 @@ func _tinker_use(player: Node) -> void:
 		return
 	player.play_action("wave", 0.6)
 	player.play_sound("bell", -10.0, 1.6)
+	recover_tools()
+	remark.emit("A whistle, a clatter: the tinker brings every lost tool back to the rack.")
+
+
+## Every lost or far-flung tool back to its spot (the tinker; dev tools).
+func recover_tools() -> void:
 	for lt: Dictionary in lost_tools:
 		_return_tool(lt["item"])
 	lost_tools.clear()
@@ -542,7 +620,16 @@ func _tinker_use(player: Node) -> void:
 			if pk.global_position.distance_to(hv) > 9.0:
 				pk.queue_free()
 				_return_tool(pk.item)
-	remark.emit("A whistle, a clatter: the tinker brings every lost tool back to the rack.")
+
+
+## Dev: fill the bowl, trough and pantry and ripen the garden.
+func replenish() -> void:
+	bowl.set_food(Items.cook(["carrot", "cabbage"]))
+	trough.fill(1.0)
+	for p in plots:
+		p.set_state(GardenPlot.Stage.RIPE, 1.0, 0.6, Balance.PLOT_YIELD + Economy.lvl("garden"))
+	while pantry and pantry.store({"kind": "veg", "veg": Items.VEG_KINDS[randi() % Items.VEG_KINDS.size()]}):
+		pass
 
 
 ## A tool went over the edge: it is lost for a while (or until the tinker).
