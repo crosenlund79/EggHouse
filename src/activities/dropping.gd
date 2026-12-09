@@ -14,6 +14,7 @@ var size := 1.0
 func build(s: float, potty: bool) -> void:
 	size = s
 	in_potty = potty
+	set_meta("net_dynamic", true)
 	var k := MeshKit.new()
 	k.jitter = 0.04
 	var col := Color(0.45, 0.32, 0.2)
@@ -44,7 +45,7 @@ func _process(delta: float) -> void:
 	var lbl := get_node_or_null("Stink") as Label3D
 	if lbl:
 		lbl.position.x = sin(age * 2.0) * 0.04
-	if in_potty and age > 150.0:
+	if in_potty and age > 150.0 and Net.simulates():
 		queue_free()
 
 

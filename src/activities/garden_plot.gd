@@ -79,8 +79,8 @@ func set_state(s: int, g := 0.0, wet := 0.0, ripe_yield := 0) -> void:
 
 
 func _process(delta: float) -> void:
-	var sim := Balance.scaled(delta)
-	if stage == Stage.GROWING:
+	var sim := Balance.scaled(delta) if Net.simulates() else 0.0
+	if stage == Stage.GROWING and sim > 0.0:
 		if moisture > 0.0:
 			growth += sim / Balance.PLOT_GROW_SECONDS * (Balance.FERTILIZER_BOOST if fertile else 1.0)
 			moisture = maxf(0.0, moisture - sim / Balance.PLOT_DRY_SECONDS)
@@ -194,3 +194,18 @@ func _use(player: Node) -> void:
 				player.play_sound("harvest_pop")
 				harvested.emit(kind)
 				_take_one()
+
+
+# --- network mirror -------------------------------------------------------------
+func net_state() -> Dictionary:
+	return {"s": stage, "g": Net.q(growth, 0.02), "m": Net.q(moisture, 0.05), "f": fertile, "y": yield_left, "k": kind}
+
+
+func net_apply(d: Dictionary) -> void:
+	kind = str(d.get("k", kind))
+	stage = int(d.get("s", stage)) as Stage
+	growth = float(d.get("g", growth))
+	moisture = float(d.get("m", moisture))
+	fertile = bool(d.get("f", fertile))
+	yield_left = int(d.get("y", yield_left))
+	_refresh(true)

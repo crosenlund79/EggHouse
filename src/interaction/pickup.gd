@@ -24,10 +24,12 @@ static func spawn(parent: Node, it: Dictionary, pos: Vector3, res: AssetResolver
 	p.home = pos if home_pos == Vector3.INF else home_pos
 	parent.add_child(p)
 	p.global_position = pos
+	NetSync.spawned(p, "pickup", {"item": p.item, "pos": pos, "home": p.home})
 	return p
 
 
 func _init() -> void:
+	set_meta("net_dynamic", true)
 	collision_layer = 128
 	collision_mask = 1 | 4 | 64 | 128
 	continuous_cd = true
@@ -87,9 +89,19 @@ func _on_hit(_b: Node) -> void:
 		_bounce.stream = resolver.get_audio("ball_bounce" if item.get("kind", "") == "ball" else "drop")
 		_bounce.volume_db = linear_to_db(clampf(linear_velocity.length() / 6.0, 0.2, 1.0))
 		_bounce.play()
+		NetSync.fx(self, "net_bounce", [_bounce.volume_db])
+
+
+func net_bounce(db: float) -> void:
+	if resolver:
+		_bounce.stream = resolver.get_audio("ball_bounce" if item.get("kind", "") == "ball" else "drop")
+		_bounce.volume_db = db
+		_bounce.play()
 
 
 func _physics_process(_delta: float) -> void:
+	if Net.is_client():
+		return
 	var p := global_position
 	if p.y < -4.0 or (p.y < -0.9 and L.inside_margin(p.x, p.z) < 0.5):
 		# lost over the edge: it reappears at home

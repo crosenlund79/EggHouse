@@ -59,6 +59,7 @@ func _physics_process(delta: float) -> void:
 				var spot := safe_spot(last_safe, avoid)
 				if _body.has_method("fall_return"):
 					_body.fall_return(spot + Vector3(0, DROP_HEIGHT, 0))
+					NetSync.fx(_body, "fall_return", [spot + Vector3(0, DROP_HEIGHT, 0)])
 				else:
 					_body.global_position = spot + Vector3(0, DROP_HEIGHT, 0)
 		State.RETURNING:
@@ -73,6 +74,7 @@ func _physics_process(delta: float) -> void:
 				state = State.SAFE
 				if _body.has_method("fall_landed"):
 					_body.fall_landed()
+					NetSync.fx(_body, "fall_landed")
 				recovered.emit(who)
 
 
@@ -82,6 +84,7 @@ func deliver(at: Vector3) -> void:
 	_t = 0.0
 	if _body.has_method("fall_return"):
 		_body.fall_return(at)
+		NetSync.fx(_body, "fall_return", [at])
 	else:
 		_body.global_position = at
 
@@ -96,6 +99,7 @@ func _begin_fall() -> void:
 	incidents += 1
 	if _body.has_method("fall_started"):
 		_body.fall_started()
+		NetSync.fx(_body, "fall_started")
 	fell.emit(who)
 
 

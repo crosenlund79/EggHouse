@@ -455,7 +455,7 @@ func _train(c: Creature, did: Dictionary) -> void:
 		return
 	# come + reward
 	var before: int = c.stats["obeyed"]
-	main._command(_pl(), "come")
+	main.command_for(_pl(), "come")
 	_bump(did, "come")
 	var t := 0.0
 	while t < 6.0 and c.state == "walk":
@@ -464,7 +464,7 @@ func _train(c: Creature, did: Dictionary) -> void:
 	if c.stats["obeyed"] > before:
 		await _walk_to(c.global_position, c.radius() + 1.0, 6.0)
 		var r0: int = c.stats["rewarded"]
-		main._pet_or_listen(_pl())
+		main.pet_or_listen(_pl())
 		await _wait(1.2)
 		if c.stats["rewarded"] > r0:
 			_bump(did, "rewarded")
@@ -479,7 +479,7 @@ func _train(c: Creature, did: Dictionary) -> void:
 			await _wait(2.0)
 	# bed when sleepy
 	if c.needs.rest < 0.35:
-		main._command(_pl(), "bed")
+		main.command_for(_pl(), "bed")
 		await _wait(3.0)
 
 

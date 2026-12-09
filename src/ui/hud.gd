@@ -31,6 +31,8 @@ var _need_icons := {}
 var _hint: Label
 var _hint_time := 0.0
 var _queue: Array = []
+var _status: VBoxContainer
+var _status_lines := {}
 
 
 func build() -> void:
@@ -140,6 +142,16 @@ func build() -> void:
 	_toast.modulate.a = 0.0
 	root.add_child(_toast)
 	_build_cards(root)
+	# --- status column, top right: coins, connection, playtest speed, weather
+	_status = VBoxContainer.new()
+	_status.anchor_left = 1.0
+	_status.anchor_right = 1.0
+	_status.offset_right = -22
+	_status.offset_top = 18
+	_status.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_status.add_theme_constant_override("separation", 6)
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_status)
 
 
 func _small(text: String, size := 12, col := Color(0.45, 0.4, 0.38)) -> Label:
@@ -358,3 +370,40 @@ func _process(delta: float) -> void:
 			_help_hint.visible = true
 	_toast_time -= delta
 	_toast.modulate.a = move_toward(_toast.modulate.a, 1.0 if _toast_time > 0.0 else 0.0, delta * 3.0)
+
+
+## One small pill in the top-right status column ("" hides it). Lines keep
+## the order in which they were first created.
+func set_status_line(key: String, text: String, col := Color(0.32, 0.25, 0.22), bg := Color(0.99, 0.96, 0.9, 0.82)) -> void:
+	var pill: PanelContainer = _status_lines.get(key)
+	if pill == null:
+		if text == "":
+			return
+		pill = PanelContainer.new()
+		pill.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var lb := Label.new()
+		lb.add_theme_font_size_override("font_size", 14)
+		pill.add_child(lb)
+		_status.add_child(pill)
+		_status_lines[key] = pill
+	var l := pill.get_child(0) as Label
+	pill.visible = text != ""
+	l.text = text
+	l.add_theme_color_override("font_color", col)
+	pill.add_theme_stylebox_override("panel", _status_style(bg))
+
+
+func _status_style(bg: Color) -> StyleBoxFlat:
+	var st := _panel_style(bg, 14)
+	st.content_margin_left = 12
+	st.content_margin_right = 12
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	return st
+
+
+func set_net_status(text: String) -> void:
+	var col := Color(0.25, 0.45, 0.3)
+	if text.begins_with("Reconnecting") or text.begins_with("Could not") or text.begins_with("Host lost"):
+		col = Color(0.7, 0.35, 0.25)
+	set_status_line("net", ("LAN · " + text) if text != "" else "", col)

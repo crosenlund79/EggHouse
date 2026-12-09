@@ -75,13 +75,18 @@ func is_upright() -> bool:
 
 func knock(dir: Vector3, strength: float) -> void:
 	apply_impulse(dir * 2.5 * strength + Vector3(0, 1.2 * strength, 0), Vector3(0, 0.3, 0))
+	net_knock_sound()
+	NetSync.fx(self, "net_knock_sound")
+
+
+func net_knock_sound() -> void:
 	if resolver:
 		_snd.stream = resolver.get_audio("knock_over")
 		_snd.play()
 
 
 func _physics_process(_delta: float) -> void:
-	if global_position.y < -3.0:
+	if global_position.y < -3.0 and Net.simulates():
 		reset()
 
 

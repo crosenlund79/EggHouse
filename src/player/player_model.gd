@@ -40,8 +40,21 @@ var _look_target := Vector3.ZERO
 var _has_look := false
 
 
-func build() -> void:
+## Each gardener slot has its own overalls and neckerchief colour.
+const SLOT_COLOURS := [
+	[Color(0.32, 0.50, 0.64), Color(0.86, 0.36, 0.30)],
+	[Color(0.70, 0.40, 0.34), Color(0.36, 0.60, 0.42)],
+]
+
+var overalls := OVERALLS
+var band := BAND
+
+
+func build(slot := 0) -> void:
 	name = "Model"
+	var cols: Array = SLOT_COLOURS[clampi(slot, 0, SLOT_COLOURS.size() - 1)]
+	overalls = cols[0]
+	band = cols[1]
 	var mat := Materials.world()
 	hips = _pivot(self, "Hips", Vector3(0, 0.42, 0))
 	torso = _pivot(hips, "Torso", Vector3.ZERO)
@@ -49,15 +62,15 @@ func build() -> void:
 	var tk := MeshKit.new()
 	tk.jitter = 0.02
 	tk.add_lathe(Transform3D(), [Vector2(0.17, -0.06), Vector2(0.21, 0.04), Vector2(0.22, 0.16), Vector2(0.2, 0.3), Vector2(0.17, 0.38), Vector2(0.1, 0.44), Vector2(0.0, 0.45)], 16, SHIRT, func(t: float, y: float, a: float) -> Color:
-		return OVERALLS if y < 0.17 else SHIRT, true, false)
-	tk.add_box(MeshKit.xf_at(Vector3(0, 0.24, 0.165), 0.0, Vector3.ONE, Vector3(-0.12, 0, 0)), Vector3(0.22, 0.18, 0.05), OVERALLS, 0.03)
+		return overalls if y < 0.17 else SHIRT, true, false)
+	tk.add_box(MeshKit.xf_at(Vector3(0, 0.24, 0.165), 0.0, Vector3.ONE, Vector3(-0.12, 0, 0)), Vector3(0.22, 0.18, 0.05), overalls, 0.03)
 	for sx in [-1.0, 1.0]:
-		tk.add_box(MeshKit.xf_at(Vector3(sx * 0.1, 0.3, 0.0), 0.0, Vector3.ONE, Vector3(0, 0, sx * 0.08)), Vector3(0.05, 0.2, 0.38), OVERALLS, 0.02)
+		tk.add_box(MeshKit.xf_at(Vector3(sx * 0.1, 0.3, 0.0), 0.0, Vector3.ONE, Vector3(0, 0, sx * 0.08)), Vector3(0.05, 0.2, 0.38), overalls, 0.02)
 		tk.add_blob(MeshKit.xf_at(Vector3(sx * 0.085, 0.32, 0.19)), Vector3(0.022, 0.022, 0.015), Color(0.9, 0.75, 0.35), 1, 0.0)
-	tk.add_box(MeshKit.xf_at(Vector3(0, 0.22, 0.2)), Vector3(0.08, 0.06, 0.02), OVERALLS.darkened(0.15), 0.01)
+	tk.add_box(MeshKit.xf_at(Vector3(0, 0.22, 0.2)), Vector3(0.08, 0.06, 0.02), overalls.darkened(0.15), 0.01)
 	# neckerchief
-	tk.add_torus(MeshKit.xf_at(Vector3(0, 0.42, 0.0)), 0.1, 0.035, BAND, 14, 5)
-	tk.add_lathe(Transform3D(Basis(Vector3.RIGHT, 2.6), Vector3(0, 0.41, 0.1)), [Vector2(0.06, 0), Vector2(0.0, 0.1)], 4, BAND)
+	tk.add_torus(MeshKit.xf_at(Vector3(0, 0.42, 0.0)), 0.1, 0.035, band, 14, 5)
+	tk.add_lathe(Transform3D(Basis(Vector3.RIGHT, 2.6), Vector3(0, 0.41, 0.1)), [Vector2(0.06, 0), Vector2(0.0, 0.1)], 4, band)
 	_mesh(torso, tk, mat)
 	# head
 	head = _pivot(torso, "Head", Vector3(0, 0.47, 0.0))
@@ -81,7 +94,7 @@ func build() -> void:
 	var hat_xf := Transform3D(Basis(Vector3.RIGHT, -0.12), Vector3(0, 0.33, -0.01))
 	hk.add_lathe(hat_xf, [Vector2(0.4, -0.01), Vector2(0.4, 0.015), Vector2(0.3, 0.035), Vector2(0.2, 0.05), Vector2(0.19, 0.16), Vector2(0.16, 0.19), Vector2(0.0, 0.2)], 20, HAT, func(t: float, y: float, a: float) -> Color:
 		return HAT.darkened(0.06 * (0.5 + 0.5 * sin(a * 18.0))), true, false)
-	hk.add_lathe(hat_xf * Transform3D(Basis(), Vector3(0, 0.05, 0)), [Vector2(0.197, 0), Vector2(0.192, 0.05)], 20, BAND, Callable(), false, false)
+	hk.add_lathe(hat_xf * Transform3D(Basis(), Vector3(0, 0.05, 0)), [Vector2(0.197, 0), Vector2(0.192, 0.05)], 20, band, Callable(), false, false)
 	hk.add_blob(hat_xf * MeshKit.xf_at(Vector3(0.17, 0.09, 0.08)), Vector3(0.04, 0.04, 0.04), Color(0.98, 0.95, 0.9), 1, 0.2)
 	hk.add_blob(hat_xf * MeshKit.xf_at(Vector3(0.18, 0.09, 0.1)), Vector3(0.015, 0.015, 0.015), Color(0.98, 0.8, 0.25), 0, 0.0)
 	_mesh(head, hk, mat)
@@ -140,10 +153,10 @@ func _leg(parent: Node3D, side: float, mat: Material) -> Node3D:
 	var hip := _pivot(parent, "LegL" if side < 0 else "LegR", Vector3(side * 0.1, 0.0, 0.0))
 	var k := MeshKit.new()
 	k.jitter = 0.015
-	k.add_lathe(Transform3D(Basis(Vector3.FORWARD, PI), Vector3(0, 0.02, 0)), [Vector2(0.085, 0), Vector2(0.08, 0.2), Vector2(0.075, 0.3)], 10, OVERALLS, Callable(), true, false)
+	k.add_lathe(Transform3D(Basis(Vector3.FORWARD, PI), Vector3(0, 0.02, 0)), [Vector2(0.085, 0), Vector2(0.08, 0.2), Vector2(0.075, 0.3)], 10, overalls, Callable(), true, false)
 	k.add_lathe(MeshKit.xf_at(Vector3(0, -0.42, 0.03)), [Vector2(0.075, 0), Vector2(0.085, 0.03), Vector2(0.085, 0.08), Vector2(0.07, 0.14)], 10, BOOTS, Callable(), true, false)
 	k.add_blob(MeshKit.xf_at(Vector3(0, -0.38, 0.08)), Vector3(0.075, 0.045, 0.08), BOOTS, 1, 0.0, 0, 0.0, 0.5)
-	k.add_torus(MeshKit.xf_at(Vector3(0, -0.27, 0.01)), 0.08, 0.018, OVERALLS.lightened(0.15), 10, 4)
+	k.add_torus(MeshKit.xf_at(Vector3(0, -0.27, 0.01)), 0.08, 0.018, overalls.lightened(0.15), 10, 4)
 	_mesh(hip, k, mat)
 	return hip
 

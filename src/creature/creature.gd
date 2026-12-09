@@ -20,6 +20,7 @@ const L := preload("res://src/world/layout.gd")
 const STAGES := ["Hatchling", "Juvenile", "Adult", "Fully grown"]
 
 var species_id := "fluffle"
+var creature_seed := 0
 var creature_name := "Pip"
 var mind: CreatureMind
 var needs := CreatureNeeds.new()
@@ -71,6 +72,8 @@ var _snatch_cool := 0.0
 func setup(species: String, nm: String, trait_name: String, seed_value: int, res: AssetResolver, grid: NavGrid, homestead: Node) -> void:
 	species_id = species
 	creature_name = nm
+	set_meta("net_dynamic", true)
+	creature_seed = seed_value
 	resolver = res
 	nav = grid
 	home = homestead
@@ -168,6 +171,7 @@ func voice(kind: String, volume := 0.0) -> void:
 	_voice.volume_db = volume - 4.0 + growth * 3.0
 	_voice.play()
 	model.talk = 1.0
+	NetSync.fx(self, "voice", [kind, volume])
 
 
 func sfx(sound: String, volume := 0.0, pitch := 1.0) -> void:
@@ -182,6 +186,7 @@ func sfx(sound: String, volume := 0.0, pitch := 1.0) -> void:
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	NetSync.fx(self, "sfx", [sound, volume, pitch])
 
 
 func show_emote(icon: String, seconds := 2.0) -> void:
@@ -189,6 +194,7 @@ func show_emote(icon: String, seconds := 2.0) -> void:
 	_emote.texture = Icons.get_icon(icon)
 	_emote.visible = true
 	_emote_t = seconds
+	NetSync.fx(self, "show_emote", [icon, seconds])
 
 
 func show_text_emote(text: String, seconds := 2.0, col := Color(1, 1, 1)) -> void:
@@ -197,6 +203,8 @@ func show_text_emote(text: String, seconds := 2.0, col := Color(1, 1, 1)) -> voi
 	_emote_label.modulate = col
 	_emote_label.visible = true
 	_emote_t = seconds
+	if not text.begins_with("z z"):
+		NetSync.fx(self, "show_text_emote", [text, seconds, col])
 
 
 ## A gardener gives affection. Returns true if it was welcome.
@@ -332,6 +340,9 @@ func notice_throw(ball: Node3D) -> void:
 # --- frame update -------------------------------------------------------------
 func _physics_process(delta: float) -> void:
 	if model == null:
+		return
+	if Net.is_client():
+		_puppet_process(delta)
 		return
 	_clock += delta
 	_t += delta
@@ -471,7 +482,7 @@ func _update_emote(delta: float) -> void:
 		show_text_emote("z z z", 2.5, Color(0.8, 0.88, 1.0))
 	# thought bubble for the most pressing need, now and then
 	_bubble_t -= delta
-	if _bubble_t <= 0.0 and not scripted:
+	if _bubble_t <= 0.0 and not scripted and Net.simulates():
 		_bubble_t = _rng.randf_range(9.0, 15.0)
 		var n := needs.most_urgent()
 		if n != "" and state != "sleep" and _emote_t <= 0.0:
@@ -1028,3 +1039,59 @@ func summary() -> Dictionary:
 		"stage": stage(), "stage_name": stage_name(), "growth": growth,
 		"needs": needs.to_dict(), "manners": mind.manners(), "favourite": favourite,
 	}
+
+
+## Tears in the balloon basket (mirrored to the other gardener).
+func set_crying(on: bool) -> void:
+	model.cry(on)
+	NetSync.fx(self, "set_crying", [on])
+
+
+# --- network mirror -------------------------------------------------------------
+var _net_last_pos := Vector3.ZERO
+var _net_move := 0.0
+
+
+func net_state() -> Dictionary:
+	var nd := {}
+	for n in CreatureNeeds.NAMES:
+		nd[n] = Net.q(needs.get_need(n), 0.02)
+	var sk := {}
+	for s in CreatureMind.SKILLS:
+		sk[s] = Net.q(mind.skill(s), 0.02)
+	return {"st": state, "po": model.pose, "g": Net.q(growth, 0.002), "nd": nd, "sk": sk, "sc": scripted, "gr": grounded, "nm": creature_name}
+
+
+func net_apply(d: Dictionary) -> void:
+	state = str(d.get("st", state))
+	model.pose = str(d.get("po", model.pose))
+	scripted = bool(d.get("sc", scripted))
+	grounded = bool(d.get("gr", grounded))
+	creature_name = str(d.get("nm", creature_name))
+	var nd: Dictionary = d.get("nd", {})
+	for n: String in nd:
+		needs.set_need(n, float(nd[n]))
+	var sk: Dictionary = d.get("sk", {})
+	for s: String in sk:
+		mind.set_skill(s, float(sk[s]))
+	var g := float(d.get("g", growth))
+	if absf(g - growth) > 0.0005:
+		growth = g
+		_apply_size(false)
+		_stage = stage()  # the host announces stage changes itself
+
+
+## Guest: animate from the mirrored position and pose; no decisions here.
+func _puppet_process(delta: float) -> void:
+	_clock += delta
+	var moved := global_position - _net_last_pos
+	moved.y = 0.0
+	_net_last_pos = global_position
+	var base_speed := 1.15 * float(Species.info(species_id).get("speed", 1.0)) * (0.75 + 0.5 * sqrt(height()))
+	var spd := moved.length() / maxf(delta, 0.001)
+	_net_move = lerpf(_net_move, clampf(spd / (base_speed * 1.2), 0.0, 1.0) if spd > 0.05 else 0.0, clampf(delta * 8.0, 0.0, 1.0))
+	var footfall := model.animate(delta, _net_move if _net_move > 0.05 else 0.0)
+	model.mood = clampf((needs.happy - 0.45) * 2.2, -1.0, 1.0)
+	if footfall:
+		_footstep()
+	_update_emote(delta)

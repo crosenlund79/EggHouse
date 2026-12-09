@@ -31,6 +31,8 @@ var held := {}
 var frozen := false
 ## The interactable this gardener would use (chosen by InteractionSystem).
 var focus: Interactable
+## Mirrors a gardener driven by the other computer (LAN): no local physics.
+var puppet := false
 
 var _listen_time := 0.0
 var _push_hold := 0.0
@@ -60,7 +62,7 @@ func setup(res: AssetResolver, id := 1) -> void:
 	add_child(cs)
 	model = PlayerModel.new()
 	add_child(model)
-	model.build()
+	model.build(id)
 	_step_player = AudioStreamPlayer3D.new()
 	_step_player.unit_size = 4.0
 	add_child(_step_player)
@@ -78,12 +80,19 @@ func setup(res: AssetResolver, id := 1) -> void:
 ## Kneel and press an ear to the shell, if the egg is close enough.
 func request_listen() -> bool:
 	if egg and is_instance_valid(egg) and _distance_to_egg_surface() < 0.7 and not is_pushing and not busy():
-		is_listening = true
-		_listen_time = 2.6
-		face_towards(egg.global_position)
+		begin_listen()
 		egg.listen()
 		return true
 	return false
+
+
+## Kneel with an ear to the shell (the pose; the egg reacts separately).
+func begin_listen() -> void:
+	is_listening = true
+	_listen_time = 2.6
+	if egg and is_instance_valid(egg):
+		face_towards(egg.global_position)
+	NetSync.fx(self, "begin_listen")
 
 
 func busy() -> bool:
@@ -105,6 +114,7 @@ func facing() -> Vector3:
 func play_action(action_name: String, duration: float) -> void:
 	model.action = action_name
 	_action_time = duration
+	NetSync.fx(self, "play_action", [action_name, duration])
 
 
 func play_sound(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
@@ -115,6 +125,7 @@ func play_sound(sound: String, volume_db := 0.0, pitch := 1.0) -> void:
 			_fx_player.volume_db = volume_db
 			_fx_player.pitch_scale = pitch
 			_fx_player.play()
+	NetSync.fx(self, "play_sound", [sound, volume_db, pitch])
 
 
 # --- carrying -----------------------------------------------------------
@@ -179,6 +190,9 @@ func is_grounded() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if puppet:
+		_puppet_physics(delta)
+		return
 	var move := intent_move
 	move.y = 0
 	if move.length() > 1.0:
@@ -238,7 +252,7 @@ func _process(delta: float) -> void:
 		var near := global_position.distance_to(egg.global_position) < 3.5
 		model.look_at_point(egg.global_position, near)
 	var footfall := model.animate(delta, speed, is_pushing, is_listening, not held.is_empty())
-	if footfall and is_on_floor():
+	if footfall and (is_on_floor() or (puppet and _net_floor)):
 		var on_path := L.path_distance(global_position.x, global_position.z) < 0.0
 		footstep.emit(on_path)
 		if resolver:
@@ -272,3 +286,80 @@ func fall_landed() -> void:
 	_gravity_scale = 1.0
 	play_sound("fall_land")
 	get_tree().create_timer(1.6).timeout.connect(func() -> void: model.set_dizzy(false))
+
+
+# --- network mirror -------------------------------------------------------------
+var _net_pos := Vector3.ZERO
+var _net_yaw := 0.0
+var _net_vel := Vector3.ZERO
+var _net_intent := Vector3.ZERO
+var _net_floor := true
+var _net_seen := false
+
+
+func make_puppet() -> void:
+	puppet = true
+	recovery.set_physics_process(false)
+	_net_pos = global_position
+
+
+## Fast state this machine sends for its own gardener.
+func net_fast() -> Array:
+	var flags := (1 if is_pushing else 0) | (2 if is_listening else 0) | (4 if is_on_floor() else 0) | (8 if _tumble > 0.0 else 0)
+	return [player_id, global_position, model.rotation.y, velocity, intent_move if not busy() else Vector3.ZERO, flags, model.action]
+
+
+func net_fast_apply(s: Array) -> void:
+	_net_pos = s[1]
+	_net_yaw = float(s[2])
+	_net_vel = s[3]
+	_net_intent = s[4]
+	var flags := int(s[5])
+	is_pushing = flags & 1 != 0
+	is_listening = flags & 2 != 0
+	_net_floor = flags & 4 != 0
+	var tumbling := flags & 8 != 0
+	if tumbling and _tumble <= 0.0:
+		_tumble = 0.01
+	elif not tumbling and _tumble > 0.0:
+		_tumble = 0.0
+		model.rotation = Vector3(0, model.rotation.y, 0)
+	var act := str(s[6])
+	if act != model.action and act in ["", "tumble"]:
+		model.action = act
+	if not _net_seen:
+		_net_seen = true
+		global_position = _net_pos
+
+
+## Held item and freeze come from the host (it owns the shared items).
+func net_state() -> Dictionary:
+	return {"h": held, "fz": frozen}
+
+
+func net_apply(d: Dictionary) -> void:
+	var h: Dictionary = d.get("h", {})
+	if h != held:
+		set_held(h)
+	frozen = bool(d.get("fz", false))
+
+
+func _puppet_physics(delta: float) -> void:
+	var k := clampf(delta * 15.0, 0.0, 1.0)
+	if global_position.distance_to(_net_pos) > 3.0:
+		global_position = _net_pos
+	else:
+		global_position = global_position.lerp(_net_pos, k)
+	velocity = _net_vel
+	_action_time = maxf(0.0, _action_time - delta)
+	if _action_time <= 0.0 and model.action in ["pet", "work", "wave"]:
+		model.action = ""
+	if _tumble > 0.0:
+		_tumble += delta
+		model.rotation.x += delta * 9.0
+		model.rotation.z = sin(_tumble * 6.0) * 0.5
+	else:
+		model.rotation.y = lerp_angle(model.rotation.y, _net_yaw, k)
+	# the host lets a remote gardener push the shared egg
+	if Net.simulates() and is_pushing and egg and is_instance_valid(egg) and _net_intent.length() > 0.2:
+		egg.push(_net_intent, minf(_net_intent.length(), 1.0))

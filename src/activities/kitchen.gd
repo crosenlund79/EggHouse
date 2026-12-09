@@ -85,7 +85,9 @@ func build(res: AssetResolver) -> void:
 
 
 func _process(delta: float) -> void:
-	if cooking > 0.0:
+	if cooking > 0.0 and Net.is_client():
+		_fire.light_energy = 1.2 + sin(Time.get_ticks_msec() * 0.02) * 0.3
+	elif cooking > 0.0:
 		cooking -= delta
 		_fire.light_energy = 1.2 + sin(Time.get_ticks_msec() * 0.02) * 0.3
 		if cooking <= 0.0:
@@ -152,3 +154,24 @@ func _use(player: Node) -> void:
 			_bubble.stream = resolver.get_audio("cook_bubble", true)
 			_bubble.play()
 		_show_contents()
+
+
+# --- network mirror -------------------------------------------------------------
+func net_state() -> Dictionary:
+	return {"i": ingredients.duplicate(), "m": meal, "c": cooking > 0.0}
+
+
+func net_apply(d: Dictionary) -> void:
+	var was_cooking := cooking > 0.0
+	var now_cooking := bool(d.get("c", false))
+	ingredients.assign(d.get("i", []))
+	meal = d.get("m", {})
+	cooking = 1.0 if now_cooking else 0.0
+	if now_cooking and not was_cooking:
+		if _bubble.stream:
+			_bubble.play()
+	elif not now_cooking and was_cooking:
+		_bubble.stop()
+		_fire.light_energy = 0.0
+		_steam.amount_ratio = 0.5
+	_show_contents()

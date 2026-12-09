@@ -76,3 +76,13 @@ func _use(player: Node) -> void:
 	player.play_action("work", 1.0)
 	player.play_sound("water_pour")
 	fill(Balance.TROUGH_POUR)
+
+
+# --- network mirror -------------------------------------------------------------
+func net_state() -> Dictionary:
+	return {"l": Net.q(level, 0.02)}
+
+
+func net_apply(d: Dictionary) -> void:
+	level = float(d.get("l", level))
+	_update_level()

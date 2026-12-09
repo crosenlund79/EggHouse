@@ -28,6 +28,7 @@ var dev_panel: DevPanel
 var sound: Soundscape
 var fader: OcclusionFader
 var dev_enabled := false
+var net: NetGame
 var _station_seen := {}
 var _in_zone := {}
 var _tips_t := 20.0
@@ -50,6 +51,16 @@ func _ready() -> void:
 			scripted_run = true
 	dev_enabled = dev_enabled or OS.is_debug_build()
 	resolver = AssetResolver.new()
+	# networking first: shared objects take stable ids while the world is built
+	net = NetGame.new()
+	add_child(net)
+	net.setup(self)
+	if not Net.is_client() and not Net.cli_join_done:
+		for a in args:
+			if a.begins_with("--join="):
+				Net.cli_join_done = true
+				NetGame.reload_as.call_deferred(get_tree(), Net.Mode.CLIENT, a.trim_prefix("--join="))
+				return
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)
 	atmosphere.build()
@@ -61,13 +72,24 @@ func _ready() -> void:
 	homestead = Homestead.new()
 	add_child(homestead)
 	homestead.build(resolver, diorama)
-	# the gardener (index 0 = local player; a LAN peer would be another)
+	# gardeners: slot 0 is the host's (or the only) gardener, slot 1 a guest's
+	var slot := net.local_slot()
+	if Net.is_client():
+		var host_p := Player.new()
+		host_p.setup(resolver, 0)
+		host_p.position = Vector3(L.PLAYER_START.x, L.height_at(L.PLAYER_START.x, L.PLAYER_START.z) + 0.05, L.PLAYER_START.z)
+		add_child(host_p)
+		host_p.make_puppet()
+		players.append(host_p)
+		NetSync.reg(host_p, "p0")
 	player = Player.new()
-	player.setup(resolver, 0)
-	player.position = Vector3(L.PLAYER_START.x, L.height_at(L.PLAYER_START.x, L.PLAYER_START.z) + 0.05, L.PLAYER_START.z)
+	player.setup(resolver, slot)
+	var start := L.PLAYER_START + (Vector3(1.2, 0, 0.8) if slot == 1 else Vector3.ZERO)
+	player.position = Vector3(start.x, L.height_at(start.x, start.z) + 0.05, start.z)
 	add_child(player)
 	player.model.rotation.y = PI * 0.8
 	players.append(player)
+	NetSync.reg(player, "p%d" % slot)
 	homestead.players = players
 	interaction = InteractionSystem.new()
 	add_child(interaction)
@@ -77,7 +99,7 @@ func _ready() -> void:
 	cam.follow = player
 	cam.focus_changed.connect(atmosphere.set_focus)
 	fader.camera = cam.camera
-	fader.focus_nodes = [player]
+	fader.focus_nodes.assign(players)
 	hud = Hud.new()
 	add_child(hud)
 	hud.build()
@@ -85,7 +107,7 @@ func _ready() -> void:
 	add_child(sound)
 	sound.build(resolver, L.GREENHOUSE, Vector3(12.1, 0, 3.0), L.COTTAGE, L.NEST)
 	diorama.ice_bath.splashed.connect(sound.play_splash)
-	homestead.remark.connect(func(t: String) -> void: hud.toast(t, 3.0))
+	homestead.remark.connect(func(t: String) -> void: notify(t, 3.0))
 	homestead.bowl.served.connect(func(_by: Node) -> void:
 		if creature:
 			creature.notice_food_served())
@@ -94,15 +116,26 @@ func _ready() -> void:
 	life = LifeCycle.new()
 	add_child(life)
 	life.setup(self, resolver, diorama, homestead, nav, cam, fader, players)
-	life.message.connect(func(t: String, s: float) -> void: hud.toast(t, s))
+	life.message.connect(func(t: String, s: float) -> void: notify(t, s))
 	life.egg_changed.connect(_on_egg_changed)
 	life.creature_changed.connect(_on_creature_changed)
-	life.summary_ready.connect(func(r: Dictionary) -> void: summary.show_result(r))
-	life.start_egg(false)
+	life.summary_ready.connect(func(r: Dictionary) -> void:
+		net_show_summary(r)
+		NetSync.fx(self, "net_show_summary", [r]))
+	NetSync.reg(self, "main")
+	net.sync.close_static()
+	if Net.is_client():
+		net.sync.puppet_all_static()
+	else:
+		life.start_egg(false)
 	summary = SummaryPanel.new()
 	add_child(summary)
 	summary.build()
-	summary.new_egg_requested.connect(life.request_new_egg)
+	summary.new_egg_requested.connect(func() -> void:
+		if Net.is_client():
+			NetSync.request("new_egg")
+		else:
+			life.request_new_egg())
 	if dev_enabled:
 		dev_panel = DevPanel.new()
 		add_child(dev_panel)
@@ -110,6 +143,7 @@ func _ready() -> void:
 	menu = MainMenu.new()
 	add_child(menu)
 	menu.progress = life.progress
+	menu.net = net
 	menu.build()
 	GraphicsProfile.apply(self, atmosphere, get_viewport())
 	if not resolver.overridden.is_empty():
@@ -125,13 +159,29 @@ func _ready() -> void:
 			bot.main = self
 			bot.shots_dir = a.trim_prefix("--lifecycle").trim_prefix("=")
 			add_child(bot)
-	if scripted_run:
+	net.session.status_changed.connect(hud.set_net_status)
+	if Net.is_client():
+		net.session.join(Net.join_address)
+	for a in args:
+		if a == "--host" and not Net.is_client():
+			net.start_hosting()
+		if a.begins_with("--join") or a == "--host" or a.begins_with("--netbot"):
+			scripted_run = true
+		if a.begins_with("--netbot"):
+			var nb := NetBot.new()
+			nb.main = self
+			nb.role = a.trim_prefix("--netbot").trim_prefix("=")
+			add_child(nb)
+	if scripted_run or Net.is_client():
 		menu.visible = false
 		menu.started = true
 	else:
 		menu.open()
 		if GameSettings.fell_back:
 			hud.toast("Started in Low graphics because High did not start last time. See Settings.", 6.0)
+	if Net.pending_message != "":
+		hud.toast(Net.pending_message, 6.0)
+		Net.pending_message = ""
 
 
 func _build_nav() -> void:
@@ -146,9 +196,11 @@ func _on_egg_changed(e: Egg) -> void:
 	if e:
 		hud.temperature = e.temperature
 		cam.secondary = e
-		fader.focus_nodes = [player, e]
+		fader.focus_nodes.assign(players + [e])
+		for p: Player in players:
+			p.egg = e
 		e.life_sign.connect(_on_life_sign)
-		e.recalled.connect(func() -> void: hud.toast("The egg is back on the path."))
+		e.recalled.connect(func() -> void: notify("The egg is back on the path."))
 		GraphicsProfile.apply_subtree(e)
 	else:
 		hud.temperature = null
@@ -159,18 +211,18 @@ func _on_creature_changed(c: Creature) -> void:
 	hud.creature = c
 	if c:
 		cam.secondary = c
-		fader.focus_nodes = [player, c]
-		c.said.connect(func(t: String) -> void: hud.toast(t, 3.2))
+		fader.focus_nodes.assign(players + [c])
+		c.said.connect(func(t: String) -> void: notify(t, 3.2))
 		c.stage_changed.connect(func(st: int) -> void:
-			hud.toast("%s grew into a %s!" % [c.creature_name, Creature.STAGES[st].to_lower()], 4.0)
+			notify("%s grew into a %s!" % [c.creature_name, Creature.STAGES[st].to_lower()], 4.0)
 			if st == 3:
-				hud.hint("%s is fully grown. When you are ready, ring the bell under the gate arch to say goodbye." % c.creature_name, 10.0))
+				notify("%s is fully grown. When you are ready, ring the bell under the gate arch to say goodbye." % c.creature_name, 10.0, "hint"))
 		c.stomped.connect(func(strength: float, pos: Vector3) -> void:
 			if pos.distance_to(cam.camera.global_position) < 40.0:
 				cam.shake(strength))
 		GraphicsProfile.apply_subtree(c)
 	else:
-		fader.focus_nodes = [player]
+		fader.focus_nodes.assign(players)
 
 
 func _process(delta: float) -> void:
@@ -193,23 +245,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if life.phase in ["hatching", "farewell"]:
 		return
+	Net.actor = player
 	if event.is_action_pressed("interact"):
-		interaction.interact(player)
+		if Net.is_client():
+			var f := interaction.focus_of(player)
+			if f and not player.busy():
+				var a := f.get_action(player)
+				if a != "" and not a.begins_with("("):
+					NetSync.request("interact", [NetSync.id_of(f)])
+		else:
+			interaction.interact(player)
 	elif event.is_action_pressed("drop"):
-		var p := player.drop_item(homestead.items_root())
-		if p and p.item.get("kind", "") == "ball" and creature:
-			creature.notice_throw(p)
+		_act_or_request("drop", [], func() -> void: drop_for(player))
 	elif event.is_action_pressed("listen"):
-		_pet_or_listen(player)
+		_act_or_request("listen", [], func() -> void: pet_or_listen(player))
 	elif event.is_action_pressed("cmd_come"):
-		_command(player, "come")
+		_act_or_request("cmd", ["come"], func() -> void: command_for(player, "come"))
 	elif event.is_action_pressed("cmd_stay"):
-		_command(player, "stay")
+		_act_or_request("cmd", ["stay"], func() -> void: command_for(player, "stay"))
 	elif event.is_action_pressed("cmd_bed"):
-		_command(player, "bed")
+		_act_or_request("cmd", ["bed"], func() -> void: command_for(player, "bed"))
 	elif event.is_action_pressed("recall_egg"):
-		if egg and not egg.recovery.is_busy():
-			egg.recall_to(player.global_position, cam.flat_forward() if player.velocity.length() < 0.1 else player.velocity)
+		var fwd := cam.flat_forward() if player.velocity.length() < 0.1 else player.velocity
+		_act_or_request("recall", [fwd], func() -> void: recall_for(player, fwd))
 	elif event.is_action_pressed("toggle_help"):
 		hud.toggle_help()
 	elif event.is_action_pressed("toggle_ui"):
@@ -221,9 +279,52 @@ func _unhandled_input(event: InputEvent) -> void:
 		GameSettings.save_settings()
 	elif event.is_action_pressed("dev_panel") and dev_panel:
 		dev_panel.toggle()
+	Net.actor = null
 
 
-func _pet_or_listen(p: Player) -> void:
+## Offline/host: do it now. Guest: ask the host to do it for our gardener.
+func _act_or_request(kind: String, args: Array, local: Callable) -> void:
+	if Net.is_client():
+		if not player.busy():
+			NetSync.request(kind, args)
+	else:
+		local.call()
+
+
+func drop_for(p: Player) -> void:
+	var pk := p.drop_item(homestead.items_root())
+	if pk and pk.item.get("kind", "") == "ball" and creature:
+		creature.notice_throw(pk)
+
+
+func recall_for(p: Player, fwd: Vector3) -> void:
+	if egg and not egg.recovery.is_busy():
+		egg.recall_to(p.global_position, fwd)
+
+
+## A message for the gardener(s) it concerns: the one acting (Net.actor),
+## or everyone for world events.
+func notify(text: String, seconds := 2.5, kind := "toast") -> void:
+	var a := Net.actor
+	if a == null or a == player:
+		if kind == "hint":
+			hud.hint(text, seconds)
+		else:
+			hud.toast(text, seconds)
+	if Net.is_host() and a != player:
+		NetSync.toast_remote(text, seconds, kind)
+
+
+func net_show_summary(r: Dictionary) -> void:
+	summary.show_result(r)
+
+
+## Guest: the host's world has arrived.
+func on_net_synced() -> void:
+	hud.toast("You're gardening together! The host keeps the homestead saved.", 4.0)
+
+
+func pet_or_listen(p: Player) -> void:
 	if p.busy():
 		return
 	if creature and not creature.scripted:
@@ -236,13 +337,13 @@ func _pet_or_listen(p: Player) -> void:
 	p.request_listen()
 
 
-func _command(p: Player, cmd: String) -> void:
+func command_for(p: Player, cmd: String) -> void:
 	if creature == null or creature.scripted:
 		return
 	p.play_action("wave", 0.5)
 	p.play_sound("pet", -10.0, 1.4)
 	var names := {"come": "Come here, %s!", "stay": "Stay, %s.", "bed": "Off to bed, %s."}
-	hud.toast(names[cmd] % creature.creature_name, 1.6)
+	notify(names[cmd] % creature.creature_name, 1.6)
 	creature.command(p, cmd)
 
 

@@ -8,6 +8,14 @@ signal play_pressed
 signal closed
 
 var progress: KeeperProgress
+var net: NetGame
+var _lan_status: Label
+var _lan_hosts: VBoxContainer
+var _lan_ip: LineEdit
+var _lan_host_btn: Button
+var _lan_leave_btn: Button
+var _lan_refresh := 0.0
+var _lan_sig := "-"
 var _root: Control
 var _pages := {}
 var _profile_note: Label
@@ -35,6 +43,7 @@ func build() -> void:
 	_pages["settings"] = _page_settings()
 	_pages["controls"] = _page_controls()
 	_pages["album"] = _page_album()
+	_pages["together"] = _page_together()
 	show_page("main")
 
 
@@ -118,6 +127,7 @@ func _page_main() -> Control:
 		_play_btn.text = "Continue"
 		close()
 		play_pressed.emit())
+	_button(vb, "Play together (LAN)", func() -> void: show_page("together"))
 	_button(vb, "Settings", func() -> void: show_page("settings"))
 	_button(vb, "Controls", func() -> void: show_page("controls"))
 	_button(vb, "Keeper's album", func() -> void: show_page("album"))
@@ -251,6 +261,13 @@ func show_page(p: String) -> void:
 		_refresh_settings()
 	if p == "album":
 		_refresh_album()
+	if net:
+		if p == "together":
+			net.session.start_listening()
+			_lan_sig = "-"
+			_refresh_together()
+		else:
+			net.session.stop_listening()
 	var box: VBoxContainer = (_pages[p] as Control).get_meta("box")
 	for ch in box.get_children():
 		if ch is Button:
@@ -263,13 +280,16 @@ func show_page(p: String) -> void:
 
 func open() -> void:
 	visible = true
-	get_tree().paused = true
+	# the shared world keeps going while one gardener looks at the menu
+	get_tree().paused = not Net.online()
 	show_page("main")
 
 
 func close() -> void:
 	visible = false
 	get_tree().paused = false
+	if net:
+		net.session.stop_listening()
 	closed.emit()
 
 
@@ -283,3 +303,94 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			show_page("main")
 		get_viewport().set_input_as_handled()
+
+
+# --- play together (LAN) ----------------------------------------------------------
+func _page_together() -> Control:
+	var vb := _card("Play together", "Two gardeners, one homestead, on the same local network.")
+	_lan_status = _text(vb, "", 14, Color(0.35, 0.45, 0.32))
+	_lan_host_btn = _button(vb, "Open my homestead (host)", func() -> void:
+		if net == null:
+			return
+		if Net.is_host():
+			net.stop_hosting()
+		else:
+			net.start_hosting()
+			get_tree().paused = false
+		_refresh_together())
+	_text(vb, "Homesteads found nearby:", 14, Color(0.4, 0.28, 0.22))
+	_lan_hosts = VBoxContainer.new()
+	_lan_hosts.add_theme_constant_override("separation", 6)
+	vb.add_child(_lan_hosts)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	vb.add_child(hb)
+	_lan_ip = LineEdit.new()
+	_lan_ip.placeholder_text = "Host address, e.g. 192.168.1.20"
+	_lan_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lan_ip.custom_minimum_size = Vector2(0, 40)
+	_lan_ip.text_submitted.connect(func(t: String) -> void: _join(t))
+	hb.add_child(_lan_ip)
+	_button(hb, "Join", func() -> void: _join(_lan_ip.text))
+	_lan_leave_btn = _button(vb, "Leave and return to my own homestead", func() -> void:
+		if net:
+			net.leave())
+	_text(vb, "The host's homestead is the shared one and is saved on the host's computer. Joining keeps your own homestead safe for later.", 12)
+	_button(vb, "Back", func() -> void: show_page("main"))
+	return vb.get_parent().get_parent()
+
+
+func _join(address: String) -> void:
+	address = address.strip_edges()
+	if address == "" or Net.online():
+		return
+	NetGame.reload_as(get_tree(), Net.Mode.CLIENT, address)
+
+
+func _refresh_together() -> void:
+	if net == null:
+		return
+	var s := net.session
+	if Net.is_host():
+		_lan_status.text = "Your homestead is open: %s. Other gardeners can find it in their Play together menu, or join %s." % [s.status, ", ".join(_local_addresses())]
+		_lan_host_btn.text = "Close my homestead to visitors"
+	elif Net.is_client():
+		_lan_status.text = s.status
+	else:
+		_lan_status.text = "Host to invite a friend, or join a homestead below."
+		_lan_host_btn.text = "Open my homestead (host)"
+	_lan_host_btn.visible = not Net.is_client()
+	_lan_leave_btn.visible = Net.is_client()
+	_lan_ip.editable = not Net.online()
+	var sig := str(Net.mode) + str(s.found.keys()) + str(s.found.values().map(func(h: Dictionary) -> int: return int(h.get("players", 1))))
+	if sig == _lan_sig:
+		return
+	_lan_sig = sig
+	for ch in _lan_hosts.get_children():
+		ch.queue_free()
+	if Net.online():
+		return
+	if s.found.is_empty():
+		_text(_lan_hosts, "(looking… none yet)", 12)
+	for ip: String in s.found:
+		var h: Dictionary = s.found[ip]
+		var full := int(h.get("players", 1)) >= 2
+		var b := _button(_lan_hosts, "%s  ·  %s  ·  %s" % [h.get("name", ip), ip, "full" if full else "join"], func() -> void: _join(ip))
+		b.disabled = full
+
+
+static func _local_addresses() -> Array:
+	var out := []
+	for a in IP.get_local_addresses():
+		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
+			out.append(a)
+	return out if not out.is_empty() else ["this computer's address"]
+
+
+func _process(delta: float) -> void:
+	if not visible or not _pages.has("together") or not (_pages["together"] as Control).visible:
+		return
+	_lan_refresh -= delta
+	if _lan_refresh <= 0.0:
+		_lan_refresh = 1.0
+		_refresh_together()

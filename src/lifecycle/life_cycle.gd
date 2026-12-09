@@ -34,6 +34,7 @@ var _rng := RandomNumberGenerator.new()
 var _growth_rate_sum := 0.0
 var _growth_time := 0.0
 var _last_result := {}
+var _balloon: Balloon
 
 
 func setup(w: Node3D, res: AssetResolver, dio: Diorama, home: Homestead, grid: NavGrid, camera: OrbitCamera, occl: OcclusionFader, gardeners: Array, progress_path := KeeperProgress.PATH) -> void:
@@ -55,6 +56,7 @@ func setup(w: Node3D, res: AssetResolver, dio: Diorama, home: Homestead, grid: N
 	Interactable.attach(homestead, L.BELL + Vector3(0.6, L.height_at(0.6, L.BELL.z), -0.5), 1.9, _bell_action, _bell_use, 2.3)
 	for p in players:
 		p.fell_off.connect(_on_fall)
+	NetSync.reg(self, "life")
 
 
 # --- the egg ------------------------------------------------------------------
@@ -75,6 +77,7 @@ func start_egg(delivered: bool) -> void:
 	egg.ice_bath = diorama.ice_bath
 	diorama.ice_bath.egg = egg
 	world.add_child(egg)
+	NetSync.reg(egg, "egg", true)
 	egg.recovery.avoid.assign(players)
 	egg.fell_off.connect(_on_fall)
 	Interactable.attach(egg, Vector3.ZERO, Egg.RADIUS + 1.1, _egg_action, _egg_use, 1.25)
@@ -169,6 +172,8 @@ func _hatch() -> void:
 	creature.scripted = true
 	creature.model.pose = "happy"
 	_shell_cap(creature, hue)
+	NetSync.reg(creature, "creature", true)
+	NetSync.fx(self, "net_hatched", [pos, hue, _creature_info()])
 	creature.voice("happy", 2.0)
 	creature.show_emote("heart", 3.0)
 	cam.follow = creature
@@ -253,8 +258,8 @@ func _burst(pos: Vector3, hue: float) -> void:
 	var tw := light.create_tween()
 	tw.tween_property(light, "light_energy", 0.0, 1.2)
 	tw.tween_callback(light.queue_free)
-	_play2d("hatch_burst", 0.0)
-	get_tree().create_timer(0.5).timeout.connect(func() -> void: _play2d("fanfare", -4.0))
+	_play2d("hatch_burst", 0.0, false)
+	get_tree().create_timer(0.5).timeout.connect(func() -> void: _play2d("fanfare", -4.0, false))
 
 
 func _shell_cap(c: Creature, hue: float) -> void:
@@ -283,7 +288,9 @@ func _shell_cap(c: Creature, hue: float) -> void:
 			mi.queue_free())
 
 
-func _play2d(sound: String, db: float) -> void:
+func _play2d(sound: String, db: float, echo := true) -> void:
+	if echo:
+		NetSync.fx(self, "_play2d", [sound, db, false])
 	var s := resolver.get_audio(sound) if resolver else null
 	if s == null:
 		return
@@ -296,6 +303,10 @@ func _play2d(sound: String, db: float) -> void:
 
 
 func _on_fall(who: String) -> void:
+	if Net.is_client():
+		# our own gardener fell on the guest's screen: the host keeps score
+		NetSync.request("fell", [who])
+		return
 	if phase in ["summary"]:
 		return
 	var penalty := upbringing.record_fall(who)
@@ -331,7 +342,8 @@ func _bell_use(player: Node) -> void:
 
 
 func _ring_bell() -> void:
-	_play2d("bell", -2.0)
+	NetSync.fx(self, "_ring_bell")
+	_play2d("bell", -2.0, false)
 	var b := homestead.bell
 	var tw := b.create_tween()
 	tw.tween_property(b, "rotation:z", 0.45, 0.15)
@@ -367,6 +379,8 @@ func start_farewell(by: Node3D) -> void:
 	var balloon := Balloon.new()
 	world.add_child(balloon)
 	balloon.build(c.radius(), c.height(), resolver)
+	_balloon = balloon
+	NetSync.reg(balloon, "balloon", true)
 	balloon.global_position = bpos + Vector3(0, 26.0, 0)
 	balloon.burn(2.0)
 	var tw := balloon.create_tween()
@@ -399,13 +413,11 @@ func start_farewell(by: Node3D) -> void:
 		watcher.face_towards(c.global_position)
 		watcher.play_action("wave", 9.0)
 	c.model.pose = "sad"
-	c.model.cry(true)
+	c.set_crying(true)
 	await get_tree().create_timer(0.8).timeout
 	c.voice("whimper", 0.0)
 	message.emit("%s looks back at you one last time." % c.creature_name, 4.5)
-	if resolver:
-		music.stream = resolver.get_audio("farewell_music")
-		music.play()
+	_play_music("farewell_music")
 	await get_tree().create_timer(3.2).timeout
 	c.voice("whimper", -3.0)
 	balloon.burn(2.5)
@@ -427,10 +439,11 @@ func start_farewell(by: Node3D) -> void:
 			balloon.burn(1.0)
 		await get_tree().process_frame
 		t += get_process_delta_time()
-	c.model.cry(false)
+	c.set_crying(false)
 	message.emit("Goodbye, %s. Safe travels!" % c.creature_name, 4.0)
 	await get_tree().create_timer(2.5).timeout
 	balloon.queue_free()
+	_balloon = null
 	anchor.queue_free()
 	creature = null
 	creature_changed.emit(null)
@@ -465,12 +478,7 @@ func _finish(f: Dictionary) -> void:
 func request_new_egg() -> void:
 	if phase != "summary" and phase != "creature":
 		return
-	if music.playing:
-		var tw := music.create_tween()
-		tw.tween_property(music, "volume_db", -40.0, 2.0)
-		tw.tween_callback(func() -> void:
-			music.stop()
-			music.volume_db = -6.0)
+	_fade_music()
 	homestead.reset_for_new_egg()
 	start_egg(true)
 
@@ -498,3 +506,145 @@ func dev_advance_stage() -> void:
 		if creature.growth < m - 0.001:
 			creature.set_growth(m + 0.001)
 			return
+
+
+func _play_music(key: String) -> void:
+	NetSync.fx(self, "_play_music", [key])
+	if resolver:
+		music.stream = resolver.get_audio(key)
+		music.volume_db = -6.0
+		music.play()
+
+
+func _fade_music() -> void:
+	NetSync.fx(self, "_fade_music")
+	if music.playing:
+		var tw := music.create_tween()
+		tw.tween_property(music, "volume_db", -40.0, 2.0)
+		tw.tween_callback(func() -> void:
+			music.stop()
+			music.volume_db = -6.0)
+
+
+## A guest's gardener fell off (their fall plays out on their screen).
+func on_remote_fall() -> void:
+	_on_fall("player")
+
+
+# --- network mirror -------------------------------------------------------------
+func _creature_info() -> Dictionary:
+	if creature == null or not is_instance_valid(creature):
+		return {}
+	return {"sp": creature.species_id, "nm": creature.creature_name, "tr": creature.mind.trait_name, "sd": creature.creature_seed}
+
+
+func net_state() -> Dictionary:
+	var d := {"ph": phase, "cy": cycle}
+	if egg and is_instance_valid(egg):
+		d["egg"] = {"pal": egg.palette_index}
+	if creature and is_instance_valid(creature):
+		d["cr"] = _creature_info()
+	if _balloon and is_instance_valid(_balloon):
+		d["bl"] = {"r": _balloon.passenger_radius, "h": _balloon.passenger_height}
+	return d
+
+
+func net_apply(d: Dictionary) -> void:
+	cycle = int(d.get("cy", cycle))
+	var ei: Dictionary = d.get("egg", {})
+	if ei.is_empty():
+		if egg and is_instance_valid(egg):
+			egg.queue_free()
+		if egg:
+			egg = null
+			egg_changed.emit(null)
+	elif egg == null or not is_instance_valid(egg):
+		_mirror_egg(ei)
+	var ci: Dictionary = d.get("cr", {})
+	if ci.is_empty():
+		if creature:
+			if is_instance_valid(creature):
+				creature.queue_free()
+			creature = null
+			creature_changed.emit(null)
+	else:
+		_mirror_creature(ci)
+	var bi: Dictionary = d.get("bl", {})
+	if bi.is_empty():
+		if _balloon and is_instance_valid(_balloon):
+			_balloon.queue_free()
+		_balloon = null
+	elif _balloon == null or not is_instance_valid(_balloon):
+		_balloon = Balloon.new()
+		world.add_child(_balloon)
+		_balloon.build(float(bi.get("r", 0.5)), float(bi.get("h", 1.0)), resolver)
+		NetSync.reg(_balloon, "balloon", true)
+	var ph := str(d.get("ph", phase))
+	if ph != phase:
+		_mirror_phase(ph)
+
+
+func _mirror_egg(ei: Dictionary) -> void:
+	egg = Egg.new()
+	egg.setup(resolver, int(ei.get("pal", 0)))
+	egg.zones = diorama.zones
+	egg.ice_bath = diorama.ice_bath
+	diorama.ice_bath.egg = egg
+	world.add_child(egg)
+	NetSync.reg(egg, "egg", true)
+	NetSync.instance.make_puppet(egg)
+	Interactable.attach(egg, Vector3.ZERO, Egg.RADIUS + 1.1, _egg_action, _egg_use, 1.25)
+	egg_changed.emit(egg)
+
+
+func _mirror_creature(ci: Dictionary) -> void:
+	if creature and is_instance_valid(creature):
+		return
+	creature = Creature.new()
+	world.add_child(creature)
+	creature.setup(str(ci.get("sp", "fluffle")), str(ci.get("nm", "Pip")), str(ci.get("tr", "")), int(ci.get("sd", 0)), resolver, nav, homestead)
+	NetSync.reg(creature, "creature", true)
+	NetSync.instance.make_puppet(creature)
+	creature_changed.emit(creature)
+
+
+## Guest: the hatching moment, mirrored from the host.
+func net_hatched(pos: Vector3, hue: float, ci: Dictionary) -> void:
+	_burst(pos, hue)
+	if egg and is_instance_valid(egg):
+		egg.queue_free()
+	egg = null
+	egg_changed.emit(null)
+	_mirror_creature(ci)
+	if creature:
+		creature.global_position = Vector3(pos.x, L.height_at(pos.x, pos.z), pos.z)
+		_shell_cap(creature, hue)
+		cam.follow = creature
+		cam.distance = 5.5
+
+
+## Guest: follow the host's cut-scenes with our own camera.
+func _mirror_phase(ph: String) -> void:
+	var local: Node3D = players[players.size() - 1] if players.size() > 0 else null
+	for p: Player in players:
+		if not p.puppet:
+			local = p
+	match ph:
+		"hatching":
+			if egg:
+				cam.follow = egg
+				cam.secondary = null
+				cam.distance = 7.5
+		"creature", "egg", "summary":
+			if local:
+				cam.follow = local
+			cam.secondary = creature if creature else egg
+			cam.distance = 14.0
+			cam.pitch = deg_to_rad(42.0)
+		"farewell":
+			if creature:
+				cam.follow = creature
+				cam.secondary = null
+				cam.distance = clampf(9.0 + creature.height() * 2.2, 10.0, 24.0) + 6.0
+				cam.pitch = deg_to_rad(22.0)
+	_set_phase(ph)

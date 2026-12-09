@@ -72,3 +72,17 @@ func _use(player: Node) -> void:
 			_clink.stream = resolver.get_audio("bowl_clink")
 			_clink.play()
 		served.emit(player)
+
+
+# --- network mirror -------------------------------------------------------------
+func net_state() -> Dictionary:
+	return {"f": food}
+
+
+func net_apply(d: Dictionary) -> void:
+	var f: Dictionary = d.get("f", {})
+	if f != food:
+		if not f.is_empty() and resolver:
+			_clink.stream = resolver.get_audio("bowl_clink")
+			_clink.play()
+		set_food(f)

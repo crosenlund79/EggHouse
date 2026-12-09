@@ -35,6 +35,7 @@ var attention := false
 ## 0..1 while hatching: violent shaking and glowing cracks.
 var hatch_shake := 0.0
 var in_nest := false
+var palette_index := 0
 
 var _mat: ShaderMaterial
 var _mesh: MeshInstance3D
@@ -55,7 +56,9 @@ var _chute: Parachute
 
 func setup(res: AssetResolver, palette := 0) -> void:
 	resolver = res
+	palette_index = palette
 	name = "Egg"
+	set_meta("net_dynamic", true)
 	collision_layer = 4
 	collision_mask = 1 | 2 | 32 | 64 | 128
 	mass = 45.0
@@ -169,6 +172,10 @@ func is_grounded() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if Net.is_client():
+		if _chute:
+			_chute.global_position = global_position + Vector3(0, RADIUS * 0.6, 0)
+		return
 	_push_time -= delta
 	var on_ground := get_contact_count() > 0
 	var v := linear_velocity
@@ -267,6 +274,9 @@ func _check_perched(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if Net.is_client():
+		_puppet_process(delta)
+		return
 	var descs := []
 	in_nest = false
 	for z in zones:
@@ -371,6 +381,7 @@ func _wobble(amount: float) -> void:
 func _say(sound: String, kind: String) -> void:
 	play_sound(sound)
 	life_sign.emit(kind)
+	NetSync.fx(self, "_say", [sound, kind])
 
 
 func play_sound(sound: String, pitch := -1.0) -> void:
@@ -510,3 +521,60 @@ func _make_poof() -> GPUParticles3D:
 	sphere.material = Materials.smoke(Color(1.0, 0.96, 0.9))
 	p.draw_pass_1 = sphere
 	return p
+
+
+# --- network mirror -------------------------------------------------------------
+var _last_pos := Vector3.ZERO
+
+
+func net_puppet() -> void:
+	if recovery:
+		recovery.set_physics_process(false)
+	contact_monitor = false
+
+
+func net_state() -> Dictionary:
+	var inc := incubation
+	return {
+		"t": Net.q(temperature.temperature, 0.1), "tr": Net.q(temperature.trend, 0.05), "in": temperature.influence,
+		"p": Net.q(inc.progress, 0.001), "n": Net.q(inc.nutrition, 0.02), "c": Net.q(inc.comfort, 0.02), "ca": Net.q(inc.care, 0.02),
+		"s": Net.q(inc.speed, 0.02), "ss": Net.q(maxf(inc._smooth_speed, 0.0), 0.02), "tf": Net.q(inc.temp_factor, 0.05),
+		"at": attention, "hs": Net.q(hatch_shake, 0.05), "ne": in_nest, "w": Net.q(_wet, 0.1),
+	}
+
+
+func net_apply(d: Dictionary) -> void:
+	temperature.temperature = float(d.get("t", temperature.temperature))
+	temperature.trend = float(d.get("tr", 0.0))
+	temperature.influence = str(d.get("in", ""))
+	incubation.progress = float(d.get("p", 0.0))
+	incubation.nutrition = float(d.get("n", 0.5))
+	incubation.comfort = float(d.get("c", 0.5))
+	incubation.care = float(d.get("ca", 0.5))
+	incubation.speed = float(d.get("s", 0.0))
+	incubation._smooth_speed = float(d.get("ss", 0.0))
+	incubation.temp_factor = float(d.get("tf", 0.0))
+	attention = bool(d.get("at", false))
+	hatch_shake = float(d.get("hs", 0.0))
+	in_nest = bool(d.get("ne", false))
+	_wet = float(d.get("w", 0.0))
+
+
+## Guest: visuals and rolling sound only; the host owns the simulation.
+func _puppet_process(delta: float) -> void:
+	var t := temperature.temperature
+	_pulse = maxf(0.0, _pulse - delta * 0.6)
+	var in_water := ice_bath != null and ice_bath.is_egg_in_water()
+	var condensation := clampf((10.0 - t) / 10.0, 0.0, 1.0) * 0.4
+	var p := incubation.progress
+	_mat.set_shader_parameter("frost", smoothstep(9.0, 1.5, t) * (0.3 if in_water else 0.72))
+	_mat.set_shader_parameter("warmth", smoothstep(25.0, 37.0, t))
+	_mat.set_shader_parameter("wet", maxf(_wet, condensation))
+	_mat.set_shader_parameter("pulse", maxf(_pulse, hatch_shake * 0.8))
+	_mat.set_shader_parameter("crack", maxf(smoothstep(0.8, 1.0, p), hatch_shake))
+	_mat.set_shader_parameter("crack_glow", hatch_shake)
+	var speed := global_position.distance_to(_last_pos) / maxf(delta, 0.001)
+	_last_pos = global_position
+	var target_db := linear_to_db(clampf(speed / 1.6, 0.0, 1.0) * 0.9) if speed > 0.08 and not in_water else -80.0
+	_roll_player.volume_db = lerpf(_roll_player.volume_db, maxf(target_db, -80.0), clampf(delta * 8.0, 0.0, 1.0))
+	_roll_player.pitch_scale = clampf(0.75 + speed * 0.4, 0.7, 1.4)

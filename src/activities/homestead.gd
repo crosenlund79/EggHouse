@@ -81,11 +81,22 @@ func build(res: AssetResolver, diorama: Diorama) -> void:
 		kn.build(kd[0], _ground(p) + Vector3(0, 0.02, 0), res)
 		add_child(kn)
 		knockables.append(kn)
+	# stable network ids for the shared stations
+	NetSync.reg(self, "home")
+	for i in plots.size():
+		NetSync.reg(plots[i], "plot%d" % i)
+	NetSync.reg(bowl, "bowl")
+	NetSync.reg(trough, "trough")
+	NetSync.reg(kitchen, "kitchen")
+	for i in knockables.size():
+		NetSync.reg(knockables[i], "k%d" % i, true)
 	spawn_tools()
 
 
 ## Puts the bucket, brush, scoop and ball back in their homes.
 func spawn_tools() -> void:
+	if Net.is_client():
+		return
 	for ch in _items_root.get_children():
 		ch.queue_free()
 	Pickup.spawn(_items_root, {"kind": "bucket", "water": 0, "home": L.BUCKET_HOME}, _ground(L.BUCKET_HOME) + Vector3(0, 0.25, 0), resolver)
@@ -195,6 +206,7 @@ func add_dropping(p: Vector3, growth: float, in_potty: bool) -> void:
 	d.rotation.y = randf() * TAU
 	add_child(d)
 	d.build(0.6 + growth * 2.4, in_potty)
+	NetSync.spawned(d, "dropping", {"size": d.size, "potty": in_potty, "pos": d.position, "rot": d.rotation.y})
 	if resolver:
 		var a := AudioStreamPlayer3D.new()
 		a.stream = resolver.get_audio("drop")
@@ -384,3 +396,13 @@ func _build_bell() -> void:
 	k.add_blob(MeshKit.xf_at(Vector3(0, -0.54, 0)), Vector3(0.04, 0.04, 0.04), Color(0.7, 0.55, 0.25), 0, 0.0)
 	var mi := U.mesh_node(bell, k, Materials.world_glossy(), "Bell")
 	mi.name = "BellMesh"
+
+
+# --- network mirror -------------------------------------------------------------
+func net_state() -> Dictionary:
+	return {"bd": Net.q(bedding_dirt, 0.05), "cp": compost}
+
+
+func net_apply(d: Dictionary) -> void:
+	bedding_dirt = float(d.get("bd", bedding_dirt))
+	compost = int(d.get("cp", compost))

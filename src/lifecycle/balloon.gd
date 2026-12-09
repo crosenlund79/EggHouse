@@ -8,6 +8,8 @@ const U := preload("res://src/world/build_util.gd")
 var basket_radius := 0.8
 var basket_height := 0.7
 var envelope_radius := 3.0
+var passenger_radius := 0.5
+var passenger_height := 1.0
 var _flame: MeshInstance3D
 var _light: OmniLight3D
 var _burner: AudioStreamPlayer3D
@@ -18,6 +20,8 @@ var basket: Node3D
 
 
 func build(creature_radius: float, creature_height: float, res: AssetResolver) -> void:
+	passenger_radius = creature_radius
+	passenger_height = creature_height
 	basket_radius = clampf(creature_radius * 1.15 + 0.2, 0.6, 2.6)
 	basket_height = clampf(creature_height * 0.28, 0.45, 1.3)
 	envelope_radius = clampf(basket_radius * 2.4 + 1.2, 2.6, 7.5)
@@ -112,6 +116,7 @@ func basket_floor() -> Vector3:
 
 
 func burn(seconds := 1.4) -> void:
+	NetSync.fx(self, "burn", [seconds])
 	_burn = seconds
 	if _burner.stream:
 		_burner.play()
