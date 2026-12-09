@@ -190,9 +190,11 @@ func _tour_life() -> void:
 	c.scripted = true
 	await _wait(1.0)
 	main.hud.visible = true
-	_view(c.global_position + Vector3(0, 0.3, 0), 3.6, -25.0, 20.0)
+	main.interaction.prompts_visible = false
+	_view(c.global_position + Vector3(0, 0.3, 0), 4.0, -25.0, 34.0)
 	await _wait(1.5)
 	await _shot("15_hatchling.png")
+	main.interaction.prompts_visible = true
 	main.hud.visible = false
 	# the kitchen and the bowl
 	pl.global_position = L.KITCHEN + Vector3(1.4, 0.05, 0.6)
@@ -221,19 +223,23 @@ func _tour_life() -> void:
 		_view(c.global_position + Vector3(0.6, c.height() * 0.45, 0), 5.0 + c.height() * 2.2, -20.0, 22.0)
 		await _wait(2.0)
 		await _shot(stage_names[i])
-	# farewell
+	# farewell (the game frames it with its own camera)
 	c.scripted = false
+	main.cam.follow = pl
 	life.start_farewell(pl)
-	_view(Vector3(0, 1.5, 1.0), 16.0, -20.0, 26.0)
 	t = 0.0
-	while life.phase == "farewell" and t < 70.0:
-		await _wait(0.5)
-		t += 0.5
-		if is_equal_approx(t, 15.0):
-			await _shot("21_balloon_farewell.png")
-		if is_equal_approx(t, 21.0):
-			_view(Vector3(0, 5.0, 1.0), 22.0, -20.0, 18.0)
-		if is_equal_approx(t, 24.0):
+	while life.phase == "farewell" and not (c.get_parent() is Balloon) and t < 40.0:
+		await _wait(0.2)
+		t += 0.2
+	await _wait(1.6)
+	await _shot("21_balloon_farewell.png")
+	var shot_away := false
+	t = 0.0
+	while life.phase == "farewell" and t < 60.0:
+		await _wait(0.25)
+		t += 0.25
+		if not shot_away and is_instance_valid(c) and c.get_parent() is Node3D and (c.get_parent() as Node3D).global_position.y > 9.0:
+			shot_away = true
 			await _shot("22_floating_away.png")
 	main.hud.visible = true
 	await _wait(1.0)
@@ -241,8 +247,12 @@ func _tour_life() -> void:
 	# a new egg drops in
 	main.summary.visible = false
 	life.request_new_egg()
-	_view(Vector3(0, 2.0, 1.0), 13.0, -20.0, 24.0)
-	await _wait(1.8)
+	await _wait(0.4)
+	main.cam.follow = life.egg
+	main.cam.distance = 13.0
+	main.cam.pitch = deg_to_rad(14.0)
+	main.cam.snap()
+	await _wait(0.4)
 	await _shot("24_new_egg_parachute.png")
 	# settings menu
 	main.menu.open()
