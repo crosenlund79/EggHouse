@@ -35,6 +35,8 @@ var _growth_rate_sum := 0.0
 var _growth_time := 0.0
 var _last_result := {}
 var _balloon: Balloon
+var eco: Economy
+var _allowance_t := 0.0
 
 
 func setup(w: Node3D, res: AssetResolver, dio: Diorama, home: Homestead, grid: NavGrid, camera: OrbitCamera, occl: OcclusionFader, gardeners: Array, progress_path := KeeperProgress.PATH) -> void:
@@ -56,21 +58,24 @@ func setup(w: Node3D, res: AssetResolver, dio: Diorama, home: Homestead, grid: N
 	Interactable.attach(homestead, L.BELL + Vector3(0.6, L.height_at(0.6, L.BELL.z), -0.5), 1.9, _bell_action, _bell_use, 2.3)
 	for p in players:
 		p.fell_off.connect(_on_fall)
+	homestead.cart.buy_requested.connect(buy_egg)
 	NetSync.reg(self, "life")
 
 
 # --- the egg ------------------------------------------------------------------
-func start_egg(delivered: bool) -> void:
+func start_egg(delivered: bool, at := Vector3.INF, look := {}) -> void:
 	cycle += 1
 	upbringing = Upbringing.new()
 	upbringing.started_msec = Time.get_ticks_msec()
 	_growth_rate_sum = 0.0
 	_growth_time = 0.0
+	_allowance_t = 0.0
+	homestead.cart.open_for_sale = false
 	egg = Egg.new()
-	egg.setup(resolver, mini(progress.rank_index(), Egg.PALETTES.size() - 1) if cycle > 1 else 0)
+	egg.setup(resolver, mini(progress.rank_index(), Egg.PALETTES.size() - 1) if cycle > 1 else 0, float(look.get("hue", -1.0)), float(look.get("scale", 1.0)))
 	egg.species_id = next_species if next_species != "" else Species.random_id(_rng)
 	next_species = ""
-	var start := L.EGG_START
+	var start := L.EGG_START if at == Vector3.INF else at
 	egg.position = Vector3(start.x, L.height_at(start.x, start.z) + Egg.RADIUS + 0.05, start.z)
 	egg.rotation = Vector3(0, 0.5, PI * 0.5)
 	egg.zones = diorama.zones
@@ -123,10 +128,16 @@ func _process(delta: float) -> void:
 				if egg.incubation.is_complete() and not egg.recovery.is_busy():
 					_hatch()
 		"creature":
-			if creature:
+			if creature and Net.simulates():
 				var sim := Balance.scaled(delta)
 				_growth_rate_sum += (0.45 + 0.85 * creature.needs.wellbeing()) / 1.3 * sim
 				_growth_time += sim
+				# a small allowance while the creature is well looked after
+				_allowance_t += sim
+				if _allowance_t >= Balance.CARE_ALLOWANCE_SECONDS:
+					_allowance_t = 0.0
+					if creature.needs.wellbeing() >= Balance.CARE_ALLOWANCE_WELLBEING and eco:
+						eco.earn(Balance.CARE_ALLOWANCE, "care")
 
 
 func _set_phase(p: String) -> void:
@@ -138,6 +149,11 @@ func _set_phase(p: String) -> void:
 func _hatch() -> void:
 	_set_phase("hatching")
 	upbringing.set_factor("incubation", egg.incubation.average_care())
+	if eco:
+		var bonus := Balance.HATCH_BONUS + int(round(Balance.HATCH_BONUS * egg.incubation.average_care()))
+		eco.earn(bonus, "hatch")
+		get_tree().create_timer(9.0).timeout.connect(func() -> void:
+			message.emit("The keepers' guild sends %d acorns for a healthy hatching." % bonus, 4.0))
 	for p in players:
 		p.egg = null
 	egg.freeze = true
@@ -310,8 +326,10 @@ func _on_fall(who: String) -> void:
 	if phase in ["summary"]:
 		return
 	var penalty := upbringing.record_fall(who)
-	var text := "Whoops! The egg took a tumble. (-%d upbringing points)" if who == "egg" else "Whoaaa! Off the edge… (-%d upbringing points)"
-	message.emit(text % penalty, 3.5)
+	var fee := eco.fee(Balance.FALL_FEE_EGG if who == "egg" else Balance.FALL_FEE_PLAYER) if eco else 0
+	var text := "Whoops! The egg took a tumble. (-%d upbringing points" if who == "egg" else "Whoaaa! Off the edge… (-%d upbringing points"
+	text = text % penalty + (", parachute fee %d acorns)" % fee if fee > 0 else ")")
+	message.emit(text, 3.5)
 
 
 # --- farewell -------------------------------------------------------------------
@@ -461,6 +479,9 @@ func _finish(f: Dictionary) -> void:
 	var gained := total
 	var before_rank := progress.rank_name()
 	progress.add_points(gained)
+	var acorns_gained := int(round(total * Balance.ACORNS_PER_POINT))
+	if eco:
+		eco.earn(acorns_gained, "release")
 	progress.record({"name": f["name"], "species": f["species"], "trait": f["trait"], "score": total, "stars": upbringing.stars(), "cycle": cycle})
 	progress.save_progress()
 	_last_result = {
@@ -468,17 +489,60 @@ func _finish(f: Dictionary) -> void:
 		"total": total, "stars": upbringing.stars(), "breakdown": upbringing.breakdown(), "falls": upbringing.falls.size(),
 		"fall_penalty": upbringing.fall_penalty(), "points": progress.points, "gained": gained,
 		"rank": progress.rank_name(), "rank_up": progress.rank_name() != before_rank, "next_rank_at": progress.next_rank_at(),
-		"album": progress.album.size(),
+		"album": progress.album.size(), "acorns_gained": acorns_gained, "acorns": eco.acorns if eco else 0,
 	}
 	_set_phase("summary")
 	summary_ready.emit(_last_result)
 
 
-## From the summary panel: always available, whatever the score.
+## From the summary panel: the nest is empty; the egg cart has new eggs.
 func request_new_egg() -> void:
-	if phase != "summary" and phase != "creature":
+	if phase != "summary":
 		return
 	_fade_music()
+	homestead.reset_for_new_egg()
+	go_empty()
+
+
+func go_empty() -> void:
+	homestead.cart.restock(cycle + 1)
+	homestead.cart.open_for_sale = true
+	_set_phase("empty")
+	var cheapest := homestead.cart.cheapest_slot()
+	var can_pay := eco == null or cheapest < 0 or eco.acorns >= int(homestead.cart.offers[cheapest]["price"])
+	message.emit("The nest is empty. Fresh mystery eggs wait at the egg cart by the gate%s." % ("" if can_pay else " — the cheapest one can be taken on credit"), 6.0)
+
+
+## A gardener buys egg `slot` from the cart; it rolls home from there.
+func buy_egg(slot: int, by: Node) -> void:
+	if phase != "empty" or not Net.simulates():
+		return
+	var cart := homestead.cart
+	if slot < 0 or slot >= cart.offers.size() or cart.offers[slot]["sold"] or not by.held.is_empty():
+		return
+	var price := cart.price_for(slot, eco.acorns if eco else 0)
+	if price > 0 and (eco == null or not eco.spend(price)):
+		return
+	var o: Dictionary = cart.offers[slot]
+	cart.mark_sold(slot)
+	by.play_action("wave", 0.6)
+	by.play_sound("purchase", -4.0)
+	start_egg(false, cart.egg_position(slot), {"hue": o["hue"], "scale": o["scale"]})
+	message.emit("A mysterious egg! Roll it home to the nest%s." % ("" if price > 0 else " (the egg seller says: pay when it's grown)"), 5.0)
+
+
+## Dev: skip straight to a new egg, whatever is happening.
+func dev_new_egg() -> void:
+	if phase in ["hatching", "farewell"]:
+		return
+	if creature:
+		creature.queue_free()
+		creature = null
+		creature_changed.emit(null)
+	if egg:
+		egg.queue_free()
+		egg = null
+		egg_changed.emit(null)
 	homestead.reset_for_new_egg()
 	start_egg(true)
 
@@ -648,3 +712,56 @@ func _mirror_phase(ph: String) -> void:
 				cam.distance = clampf(9.0 + creature.height() * 2.2, 10.0, 24.0) + 6.0
 				cam.pitch = deg_to_rad(22.0)
 	_set_phase(ph)
+
+
+# --- save -----------------------------------------------------------------------------
+func save_state() -> Dictionary:
+	var ph := phase
+	if ph == "hatching":
+		ph = "egg"
+	elif ph == "farewell":
+		ph = "creature"
+	elif ph == "summary":
+		ph = "empty"
+	var d := {"phase": ph, "cycle": cycle, "next_species": next_species, "upbringing": upbringing.to_dict(), "growth_sum": _growth_rate_sum, "growth_time": _growth_time}
+	if egg and is_instance_valid(egg):
+		var es := egg.save_state()
+		if phase == "hatching":
+			es["inc"]["progress"] = 1.0
+		d["egg"] = es
+	if creature and is_instance_valid(creature) and ph == "creature":
+		d["creature"] = creature.save_state()
+	return d
+
+
+## Restores a saved world (offline or host). Returns false if nothing fit.
+func load_state(d: Dictionary) -> bool:
+	cycle = int(d.get("cycle", 1))
+	next_species = str(d.get("next_species", ""))
+	var ph := str(d.get("phase", "egg"))
+	if ph == "egg" and d.has("egg"):
+		var es: Dictionary = d["egg"]
+		cycle -= 1  # start_egg counts the cycle again
+		next_species = str(es.get("species", next_species))
+		start_egg(false, es.get("pos", Vector3.INF), {"hue": es.get("hue", -1.0), "scale": es.get("scale", 1.0)})
+		egg.load_state(es)
+	elif ph == "creature" and d.has("creature"):
+		var cs: Dictionary = d["creature"]
+		creature = Creature.new()
+		world.add_child(creature)
+		creature.setup(str(cs.get("species", "fluffle")), str(cs.get("name", "Pip")), str(cs.get("trait", "")), int(cs.get("seed", 1)), resolver, nav, homestead)
+		var pos: Vector3 = cs.get("pos", L.PLAZA)
+		creature.global_position = Vector3(pos.x, L.height_at(pos.x, pos.z), pos.z)
+		creature.load_state(cs)
+		NetSync.reg(creature, "creature", true)
+		creature_changed.emit(creature)
+		_set_phase("creature")
+	elif ph == "empty":
+		cycle = maxi(cycle, 1)
+		go_empty()
+	else:
+		return false
+	upbringing.from_dict(d.get("upbringing", {}))
+	_growth_rate_sum = float(d.get("growth_sum", 0.0))
+	_growth_time = float(d.get("growth_time", 0.0))
+	return true

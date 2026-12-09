@@ -21,6 +21,8 @@ var _crops: MeshInstance3D
 var _wet: MeshInstance3D
 var _wet_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
+## Weather: growth multiplier (sunny days help a little).
+static var rain_boost := 1.0
 
 
 func setup(bed_kind: String, bed_size: Vector2) -> void:
@@ -81,13 +83,15 @@ func set_state(s: int, g := 0.0, wet := 0.0, ripe_yield := 0) -> void:
 func _process(delta: float) -> void:
 	var sim := Balance.scaled(delta) if Net.simulates() else 0.0
 	if stage == Stage.GROWING and sim > 0.0:
+		if Economy.lvl("watering") >= 2:
+			moisture = minf(1.0, moisture + sim / 240.0)  # rain barrel sprinklers
 		if moisture > 0.0:
-			growth += sim / Balance.PLOT_GROW_SECONDS * (Balance.FERTILIZER_BOOST if fertile else 1.0)
+			growth += sim / Balance.PLOT_GROW_SECONDS * (Balance.FERTILIZER_BOOST if fertile else 1.0) * (1.0 + 0.25 * Economy.lvl("garden")) * rain_boost
 			moisture = maxf(0.0, moisture - sim / Balance.PLOT_DRY_SECONDS)
 		if growth >= 1.0:
 			growth = 1.0
 			stage = Stage.RIPE
-			yield_left = Balance.PLOT_YIELD + (1 if fertile else 0)
+			yield_left = Balance.PLOT_YIELD + Economy.lvl("garden") + (1 if fertile else 0)
 			fertile = false
 	_wet_mat.albedo_color.a = moisture * 0.45
 	_refresh(false)

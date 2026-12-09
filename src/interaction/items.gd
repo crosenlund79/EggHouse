@@ -52,15 +52,20 @@ static func food_contains(item: Dictionary, veg: String) -> bool:
 
 
 ## A meal from 1-2 ingredients in the pot.
+## Food prep upgrade: meals are more filling.
+static func _prep() -> float:
+	return 1.0 + 0.15 * Economy.lvl("kitchen")
+
+
 static func cook(ingredients: Array) -> Dictionary:
 	if ingredients.is_empty():
 		return {}
 	var first: String = ingredients[0]
 	if ingredients.size() == 1:
-		return {"kind": "meal", "recipe": "%s mash" % first, "value": Balance.MEAL_SIMPLE, "ingredients": ingredients.duplicate()}
+		return {"kind": "meal", "recipe": "%s mash" % first, "value": Balance.MEAL_SIMPLE * _prep(), "ingredients": ingredients.duplicate()}
 	if ingredients[0] == ingredients[1]:
-		return {"kind": "meal", "recipe": "hearty %s stew" % first, "value": Balance.MEAL_HEARTY, "ingredients": ingredients.duplicate()}
-	return {"kind": "meal", "recipe": "garden stew", "value": Balance.MEAL_GARDEN, "ingredients": ingredients.duplicate()}
+		return {"kind": "meal", "recipe": "hearty %s stew" % first, "value": Balance.MEAL_HEARTY * _prep(), "ingredients": ingredients.duplicate()}
+	return {"kind": "meal", "recipe": "garden stew", "value": Balance.MEAL_GARDEN * _prep(), "ingredients": ingredients.duplicate()}
 
 
 static func make_visual(item: Dictionary) -> Node3D:

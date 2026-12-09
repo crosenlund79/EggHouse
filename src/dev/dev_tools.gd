@@ -4,10 +4,12 @@ extends Node
 ##   -- --shots=<dir>    scripted camera tour that saves screenshots, then quits
 ##   -- --autoplay       a bot pushes the egg through every station and back
 ##                       (physics/integration smoke test), prints a report, quits
+##   -- --view=x,z,dist,yaw,pitch,file.png   one screenshot from a given view
 
 var main: Node
 var shots_dir := ""
 var autoplay := false
+var view_spec := ""
 
 
 static func maybe_create(main_node: Node) -> DevTools:
@@ -18,6 +20,11 @@ static func maybe_create(main_node: Node) -> DevTools:
 			d.main = main_node
 			d.shots_dir = a.trim_prefix("--shots=")
 			return d
+		if a.begins_with("--view="):
+			var d3 := DevTools.new()
+			d3.main = main_node
+			d3.view_spec = a.trim_prefix("--view=")
+			return d3
 		if a == "--autoplay":
 			var d2 := DevTools.new()
 			d2.main = main_node
@@ -32,6 +39,20 @@ func _ready() -> void:
 		_tour.call_deferred()
 	elif autoplay:
 		_autoplay.call_deferred()
+	elif view_spec != "":
+		_single_view.call_deferred()
+
+
+func _single_view() -> void:
+	var v := view_spec.split(",")
+	shots_dir = v[5].get_base_dir()
+	main.hud.visible = false
+	main.interaction.prompts_visible = false
+	await _wait(1.0)
+	_view(Vector3(float(v[0]), 0.0, float(v[1])), float(v[2]), float(v[3]), float(v[4]))
+	await _wait(2.0)
+	await _shot(v[5].get_file())
+	get_tree().quit()
 
 
 func _shot(file: String) -> void:

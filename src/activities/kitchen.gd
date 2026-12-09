@@ -148,8 +148,8 @@ func _use(player: Node) -> void:
 		_show_contents()
 		return
 	if held.is_empty() and not ingredients.is_empty():
-		cooking = Balance.COOK_SECONDS
-		player.play_action("work", Balance.COOK_SECONDS)
+		cooking = Balance.COOK_SECONDS / (1.0 + 0.5 * Economy.lvl("kitchen"))
+		player.play_action("work", cooking)
 		if resolver:
 			_bubble.stream = resolver.get_audio("cook_bubble", true)
 			_bubble.play()

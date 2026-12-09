@@ -70,5 +70,30 @@ const FALL_PENALTY_PLAYER := 2
 const RANKS := [[0, "Egg-sitter"], [80, "Caretaker"], [200, "Nurturer"], [400, "Beloved Keeper"], [700, "Legendary Keeper"]]
 
 
+# --- Economy (M003): acorns are the shared currency ----------------------
+const START_ACORNS := 30
+const ACORNS_PER_POINT := 1.0             # upbringing score at release -> acorns
+const HATCH_BONUS := 6                    # + up to the same again for good incubation
+const CARE_ALLOWANCE := 1                 # acorns per allowance tick while well cared for
+const CARE_ALLOWANCE_SECONDS := 45.0
+const CARE_ALLOWANCE_WELLBEING := 0.6
+const FALL_FEE_EGG := 5                   # parachute service (never more than you have)
+const FALL_FEE_PLAYER := 2
+const TOOL_RECOVERY_COST := 4             # fetch every lost/hidden tool back to the rack
+const TOOL_AUTO_RETURN_SECONDS := 150.0   # free: lost tools come back on their own
+const EGG_PRICES := [18, 32, 50]          # egg cart; the cheapest is on credit when you can't pay
+# Homestead upgrades: id -> acorn cost per level (max level = number of costs)
+const UPGRADE_COSTS := {
+	"greenhouse": [25, 45],
+	"bedding": [20, 40],
+	"garden": [20, 45],
+	"watering": [15, 40],
+	"kitchen": [20, 40],
+	"playground": [20, 35, 55],
+	"sleeping": [20, 40],
+	"tools": [15, 35],
+}
+
+
 static func scaled(delta: float) -> float:
 	return delta * time_scale

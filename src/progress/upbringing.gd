@@ -49,3 +49,14 @@ func breakdown() -> Array:
 	for k in WEIGHTS:
 		out.append({"key": k, "label": LABELS[k], "value": float(factors.get(k, 0.0)), "points": int(round(float(factors.get(k, 0.0)) * float(WEIGHTS[k]) * 100.0))})
 	return out
+
+
+func to_dict() -> Dictionary:
+	return {"factors": factors.duplicate(), "falls": falls.duplicate(true)}
+
+
+func from_dict(d: Dictionary) -> void:
+	var f: Dictionary = d.get("factors", {})
+	for k: String in f:
+		factors[k] = float(f[k])
+	falls = (d.get("falls", []) as Array).duplicate(true)

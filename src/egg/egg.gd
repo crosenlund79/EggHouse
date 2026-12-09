@@ -36,6 +36,9 @@ var attention := false
 var hatch_shake := 0.0
 var in_nest := false
 var palette_index := 0
+## Shell tint and size of this particular egg (egg cart eggs differ a little).
+var hue_value := 0.0
+var shell_scale := 1.0
 
 var _mat: ShaderMaterial
 var _mesh: MeshInstance3D
@@ -54,9 +57,11 @@ var _poof: GPUParticles3D
 var _chute: Parachute
 
 
-func setup(res: AssetResolver, palette := 0) -> void:
+func setup(res: AssetResolver, palette := 0, hue := -1.0, look_scale := 1.0) -> void:
 	resolver = res
 	palette_index = palette
+	hue_value = hue if hue >= 0.0 else PALETTES[clampi(palette, 0, PALETTES.size() - 1)]
+	shell_scale = look_scale
 	name = "Egg"
 	set_meta("net_dynamic", true)
 	collision_layer = 4
@@ -110,8 +115,9 @@ func _build_mesh(palette: int) -> void:
 	var tex := resolver.get_texture("egg_shell") if resolver else null
 	if tex:
 		_mat.set_shader_parameter("shell_tex", tex)
-	_mat.set_shader_parameter("hue_shift", PALETTES[clampi(palette, 0, PALETTES.size() - 1)])
+	_mat.set_shader_parameter("hue_shift", hue_value)
 	_mesh.mesh = k.commit(_mat)
+	_mesh.scale = Vector3.ONE * shell_scale
 	add_child(_mesh)
 	var pts := PackedVector3Array()
 	for p: Vector2 in profile(10):
@@ -578,3 +584,14 @@ func _puppet_process(delta: float) -> void:
 	var target_db := linear_to_db(clampf(speed / 1.6, 0.0, 1.0) * 0.9) if speed > 0.08 and not in_water else -80.0
 	_roll_player.volume_db = lerpf(_roll_player.volume_db, maxf(target_db, -80.0), clampf(delta * 8.0, 0.0, 1.0))
 	_roll_player.pitch_scale = clampf(0.75 + speed * 0.4, 0.7, 1.4)
+
+
+# --- save ---------------------------------------------------------------------------
+func save_state() -> Dictionary:
+	return {"pal": palette_index, "hue": hue_value, "scale": shell_scale, "species": species_id, "pos": global_position, "temp": temperature.temperature, "inc": incubation.to_dict()}
+
+
+func load_state(d: Dictionary) -> void:
+	species_id = str(d.get("species", species_id))
+	temperature.temperature = float(d.get("temp", temperature.temperature))
+	incubation.from_dict(d.get("inc", {}))

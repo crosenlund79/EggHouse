@@ -29,6 +29,11 @@ var sound: Soundscape
 var fader: OcclusionFader
 var dev_enabled := false
 var net: NetGame
+var eco: Economy
+var upgrades_panel: UpgradePanel
+var bot_run := false
+var _autosave_t := 30.0
+var _save_soon := -1.0
 var _station_seen := {}
 var _in_zone := {}
 var _tips_t := 20.0
@@ -47,14 +52,26 @@ func _ready() -> void:
 	for a in args:
 		if a == "--dev":
 			dev_enabled = true
-		if a.begins_with("--shots") or a.begins_with("--autoplay") or a.begins_with("--lifecycle"):
+		if a.begins_with("--shots") or a.begins_with("--autoplay") or a.begins_with("--lifecycle") or a.begins_with("--view"):
 			scripted_run = true
+		if scripted_run or a.begins_with("--netbot") or a.begins_with("--savetest"):
+			bot_run = true
+	if bot_run:
+		# bots and tours never touch the player's own homestead or scrapbook
+		SaveGame.path = SaveGame.SCRIPTED_PATH
+		DirAccess.make_dir_recursive_absolute("user://scripted")
+		if not "--keep-save" in args:
+			SaveGame.erase()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://scripted/progress.cfg"))
 	dev_enabled = dev_enabled or OS.is_debug_build()
 	resolver = AssetResolver.new()
 	# networking first: shared objects take stable ids while the world is built
 	net = NetGame.new()
 	add_child(net)
 	net.setup(self)
+	eco = Economy.new()
+	add_child(eco)
+	NetSync.reg(eco, "eco")
 	if not Net.is_client() and not Net.cli_join_done:
 		for a in args:
 			if a.begins_with("--join="):
@@ -115,7 +132,8 @@ func _ready() -> void:
 	player.fell_off.connect(func(_w: String) -> void: pass)
 	life = LifeCycle.new()
 	add_child(life)
-	life.setup(self, resolver, diorama, homestead, nav, cam, fader, players)
+	life.setup(self, resolver, diorama, homestead, nav, cam, fader, players, "user://scripted/progress.cfg" if bot_run else KeeperProgress.PATH)
+	life.eco = eco
 	life.message.connect(func(t: String, s: float) -> void: notify(t, s))
 	life.egg_changed.connect(_on_egg_changed)
 	life.creature_changed.connect(_on_creature_changed)
@@ -126,8 +144,21 @@ func _ready() -> void:
 	net.sync.close_static()
 	if Net.is_client():
 		net.sync.puppet_all_static()
-	else:
+	elif not _load_world():
 		life.start_egg(false)
+	eco.changed.connect(_on_eco_changed)
+	eco.earned.connect(func(n: int, why: String) -> void:
+		if why != "care":
+			_mark_dirty()
+		hud.flash_acorns(n))
+	life.phase_changed.connect(func(_p: String) -> void: _mark_dirty())
+	_on_eco_changed()
+	upgrades_panel = UpgradePanel.new()
+	add_child(upgrades_panel)
+	upgrades_panel.build(eco)
+	upgrades_panel.buy.connect(buy_upgrade)
+	homestead.board_requested.connect(func(by: Node) -> void: _open_for(by, "open_board"))
+	homestead.scrapbook_requested.connect(func(by: Node) -> void: _open_for(by, "open_scrapbook"))
 	summary = SummaryPanel.new()
 	add_child(summary)
 	summary.build()
@@ -166,6 +197,12 @@ func _ready() -> void:
 		if a == "--host" and not Net.is_client():
 			net.start_hosting()
 		if a.begins_with("--join") or a == "--host" or a.begins_with("--netbot"):
+			scripted_run = true
+		if a.begins_with("--savetest"):
+			var sb := SaveBot.new()
+			sb.main = self
+			sb.step = a.trim_prefix("--savetest").trim_prefix("=")
+			add_child(sb)
 			scripted_run = true
 		if a.begins_with("--netbot"):
 			var nb := NetBot.new()
@@ -226,7 +263,10 @@ func _on_creature_changed(c: Creature) -> void:
 
 
 func _process(delta: float) -> void:
+	_save_tick(delta)
 	var v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if (upgrades_panel and upgrades_panel.visible) or (has_node("Scrapbook") and get_node("Scrapbook").visible):
+		v = Vector2.ZERO
 	player.intent_move = cam.flat_right() * v.x - cam.flat_forward() * v.y
 	cam.key_rotate = Input.get_axis("cam_rotate_right", "cam_rotate_left")
 	cam.key_zoom = Input.get_axis("cam_zoom_in", "cam_zoom_out")
@@ -421,3 +461,128 @@ func _on_life_sign(kind: String) -> void:
 			hud.toast("The egg gives a little hop!", 2.0)
 		"crack":
 			hud.toast("A hairline crack! It won't be long now.", 3.0)
+
+
+# --- economy, upgrades, saving --------------------------------------------------------
+func _on_eco_changed() -> void:
+	homestead.props.apply(eco.levels)
+	hud.set_status_line("acorns", "%d acorns" % eco.acorns, Color(0.45, 0.3, 0.15))
+	apply_world_effects()
+	_mark_dirty()
+
+
+## Upgrade (and weather) effects on the care stations' temperatures.
+func apply_world_effects() -> void:
+	var gh := diorama.greenhouse_zone
+	var g := Economy.lvl("greenhouse")
+	gh.target_temperature = [38.0, 32.5, 32.5][g]
+	gh.rate = [0.045, 0.05, 0.085][g]
+	var nest_zone: TemperatureZone = diorama.nest.zone
+	nest_zone.insulation_factor = [0.12, 0.08, 0.05][Economy.lvl("bedding")]
+	if has_method("_weather_effects"):
+		call("_weather_effects")
+
+
+## Opens a panel on the screen of the gardener who asked for it.
+func _open_for(by: Node, what: String) -> void:
+	if by == player:
+		call(what)
+	elif Net.is_host():
+		NetSync.fx(self, what)
+
+
+func open_board() -> void:
+	upgrades_panel.open()
+
+
+func open_scrapbook() -> void:
+	if has_node("Scrapbook"):
+		get_node("Scrapbook").call("open")
+
+
+func buy_upgrade(id: String) -> void:
+	if Net.is_client():
+		NetSync.request("upgrade", [id])
+		return
+	var was := Economy.lvl(id)
+	var why := eco.buy_upgrade(id)
+	if why != "":
+		notify(why, 3.0)
+		return
+	notify("%s upgraded! %s" % [Economy.NAMES[id], Economy.EFFECTS[id][was]], 5.0)
+	_upgrade_fanfare(id)
+	NetSync.fx(self, "_upgrade_fanfare", [id])
+
+
+func _upgrade_fanfare(_id: String) -> void:
+	var s := resolver.get_audio("upgrade")
+	if s:
+		var a := AudioStreamPlayer.new()
+		a.stream = s
+		a.volume_db = -4.0
+		add_child(a)
+		a.finished.connect(a.queue_free)
+		a.play()
+
+
+func net_request_extra(p: Player, kind: String, args: Array) -> void:
+	match kind:
+		"upgrade":
+			if args.size() > 0:
+				buy_upgrade(str(args[0]))
+		"new_egg":
+			life.request_new_egg()
+
+
+func _mark_dirty() -> void:
+	if _save_soon < 0.0:
+		_save_soon = 2.0
+
+
+func save_world() -> void:
+	if Net.is_client() or life == null:
+		return
+	var data := {
+		"eco": eco.to_dict(),
+		"life": life.save_state(),
+		"home": homestead.save_state(),
+	}
+	if has_method("_weather_save"):
+		data["weather"] = call("_weather_save")
+	SaveGame.write(data)
+
+
+func _load_world() -> bool:
+	if not SaveGame.exists():
+		return false
+	var d := SaveGame.read()
+	if d.is_empty():
+		return false
+	eco.from_dict(d.get("eco", {}))
+	homestead.load_state(d.get("home", {}))
+	if d.has("weather") and has_method("_weather_load"):
+		call("_weather_load", d["weather"])
+	if not life.load_state(d.get("life", {})):
+		return false
+	print("EggHouse: homestead restored from ", SaveGame.path)
+	return true
+
+
+func _save_tick(delta: float) -> void:
+	if Net.is_client():
+		return
+	_autosave_t -= delta
+	if _save_soon >= 0.0:
+		_save_soon -= delta
+		if _save_soon < 0.0:
+			save_world()
+			_autosave_t = 30.0
+	if _autosave_t <= 0.0:
+		_autosave_t = 30.0
+		save_world()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		if life and not Net.is_client() and is_inside_tree():
+			save_world()

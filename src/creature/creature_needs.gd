@@ -102,3 +102,20 @@ func to_dict() -> Dictionary:
 	for n in NAMES:
 		d[n] = get_need(n)
 	return d
+
+
+func to_save() -> Dictionary:
+	var d := to_dict()
+	d["tracked_time"] = tracked_time
+	d["wellbeing_sum"] = wellbeing_sum
+	d["happy_sum"] = happy_sum
+	return d
+
+
+func from_save(d: Dictionary) -> void:
+	for n in NAMES:
+		if d.has(n):
+			set_need(n, float(d[n]))
+	tracked_time = float(d.get("tracked_time", tracked_time))
+	wellbeing_sum = float(d.get("wellbeing_sum", wellbeing_sum))
+	happy_sum = float(d.get("happy_sum", happy_sum))

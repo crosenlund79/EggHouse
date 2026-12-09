@@ -104,7 +104,14 @@ func _physics_process(_delta: float) -> void:
 		return
 	var p := global_position
 	if p.y < -4.0 or (p.y < -0.9 and L.inside_margin(p.x, p.z) < 0.5):
-		# lost over the edge: it reappears at home
+		# lost over the edge: tools are lost for a while (the tinker can
+		# fetch them); food is simply gone
+		var home_node := get_parent().get_parent() if get_parent() else null
+		if home_node and home_node.has_method("lose_tool"):
+			if item.get("kind", "") in ["bucket", "brush", "scoop", "ball"]:
+				home_node.lose_tool(item)
+			queue_free()
+			return
 		PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis(), home + Vector3(0, 0.6, 0)))
 		global_position = home + Vector3(0, 0.6, 0)
 		linear_velocity = Vector3.ZERO

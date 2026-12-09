@@ -1095,3 +1095,26 @@ func _puppet_process(delta: float) -> void:
 	if footfall:
 		_footstep()
 	_update_emote(delta)
+
+
+# --- save ---------------------------------------------------------------------------
+func save_state() -> Dictionary:
+	return {
+		"species": species_id, "name": creature_name, "trait": mind.trait_name, "seed": creature_seed,
+		"growth": growth, "needs": needs.to_save(), "skills": mind.skills.duplicate(), "stats": stats.duplicate(),
+		"favourite": favourite, "pos": global_position,
+	}
+
+
+func load_state(d: Dictionary) -> void:
+	growth = clampf(float(d.get("growth", growth)), 0.0, 1.0)
+	needs.from_save(d.get("needs", {}))
+	var sk: Dictionary = d.get("skills", {})
+	for s: String in sk:
+		mind.set_skill(s, float(sk[s]))
+	var st: Dictionary = d.get("stats", {})
+	for k: String in st:
+		stats[k] = st[k]
+	favourite = str(d.get("favourite", favourite))
+	_apply_size(true)
+	_stage = stage()

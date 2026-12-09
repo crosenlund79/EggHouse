@@ -407,3 +407,24 @@ func set_net_status(text: String) -> void:
 	if text.begins_with("Reconnecting") or text.begins_with("Could not") or text.begins_with("Host lost"):
 		col = Color(0.7, 0.35, 0.25)
 	set_status_line("net", ("LAN · " + text) if text != "" else "", col)
+
+
+## A brief golden "+n" on the purse when acorns come in.
+func flash_acorns(n: int) -> void:
+	var pill: PanelContainer = _status_lines.get("acorns")
+	if pill == null or n <= 0:
+		return
+	var plus := Label.new()
+	plus.text = "+%d" % n
+	plus.add_theme_font_size_override("font_size", 18)
+	plus.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	plus.add_theme_color_override("font_shadow_color", Color(0.3, 0.18, 0.1, 0.7))
+	plus.add_theme_constant_override("shadow_offset_y", 1)
+	plus.position = Vector2(-36, 4)
+	pill.add_child(plus)
+	plus.top_level = true
+	plus.global_position = pill.global_position + Vector2(-40, 2)
+	var tw := plus.create_tween()
+	tw.tween_property(plus, "global_position:y", plus.global_position.y - 18, 1.4)
+	tw.parallel().tween_property(plus, "modulate:a", 0.0, 1.4)
+	tw.tween_callback(plus.queue_free)

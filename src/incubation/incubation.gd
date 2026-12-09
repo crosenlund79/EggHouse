@@ -117,3 +117,16 @@ func limiting_reason(temperature: float) -> String:
 	if comfort < 0.4:
 		return "restless"
 	return ""
+
+
+func to_dict() -> Dictionary:
+	return {"progress": progress, "nutrition": nutrition, "comfort": comfort, "care": care, "care_time": care_time, "care_sum": care_sum}
+
+
+func from_dict(d: Dictionary) -> void:
+	progress = float(d.get("progress", progress))
+	nutrition = float(d.get("nutrition", nutrition))
+	comfort = float(d.get("comfort", comfort))
+	care = float(d.get("care", care))
+	care_time = float(d.get("care_time", care_time))
+	care_sum = float(d.get("care_sum", care_sum))

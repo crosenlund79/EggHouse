@@ -7,6 +7,10 @@ extends Node3D
 
 signal dropping_added(in_potty: bool)
 signal remark(text: String)
+signal board_requested(by: Node)
+signal scrapbook_requested(by: Node)
+
+const TOOL_KINDS := ["bucket", "brush", "scoop", "ball"]
 
 const L := preload("res://src/world/layout.gd")
 const U := preload("res://src/world/build_util.gd")
@@ -34,6 +38,11 @@ var resolver: AssetResolver
 var _dirt_mesh: MeshInstance3D
 var _dirt_shown := -1
 var _items_root: Node3D
+var cart: EggCart
+var pantry: Pantry
+var props: UpgradeProps
+## Tools lost over the edge: [{"item": {}, "left": seconds}]
+var lost_tools: Array = []
 
 
 func build(res: AssetResolver, diorama: Diorama) -> void:
@@ -75,6 +84,23 @@ func build(res: AssetResolver, diorama: Diorama) -> void:
 	_build_straw_and_bedding()
 	_build_potty()
 	_build_bell()
+	# M003: egg cart, pantry, upgrade props, notice board, scrapbook, tinker
+	cart = EggCart.new()
+	cart.position = _ground(L.EGG_CART)
+	cart.rotation.y = L.EGG_CART_YAW
+	add_child(cart)
+	cart.build(res)
+	pantry = Pantry.new()
+	pantry.position = _ground(L.PANTRY)
+	pantry.rotation.y = PI * 0.5
+	add_child(pantry)
+	pantry.build(res)
+	props = UpgradeProps.new()
+	add_child(props)
+	props.build()
+	_build_board()
+	_build_scrapbook()
+	_build_tinker()
 	for kd in L.KNOCKABLES:
 		var kn := Knockable.new()
 		var p: Vector3 = kd[1]
@@ -88,6 +114,8 @@ func build(res: AssetResolver, diorama: Diorama) -> void:
 	NetSync.reg(bowl, "bowl")
 	NetSync.reg(trough, "trough")
 	NetSync.reg(kitchen, "kitchen")
+	NetSync.reg(cart, "cart")
+	NetSync.reg(pantry, "pantry")
 	for i in knockables.size():
 		NetSync.reg(knockables[i], "k%d" % i, true)
 	spawn_tools()
@@ -127,8 +155,16 @@ func reset_for_new_egg() -> void:
 		k.reset()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_dirt()
+	if Net.simulates() and not lost_tools.is_empty():
+		var sim := Balance.scaled(delta)
+		for lt: Dictionary in lost_tools.duplicate():
+			lt["left"] = float(lt["left"]) - sim
+			if float(lt["left"]) <= 0.0:
+				lost_tools.erase(lt)
+				_return_tool(lt["item"])
+				remark.emit("The %s turned up again by its spot. Tools have a way of coming home." % Items.label(lt["item"]))
 
 
 func _ground(p: Vector3) -> Vector3:
@@ -144,7 +180,12 @@ func bedding_clean() -> float:
 	return 1.0 - bedding_dirt
 
 
+func bucket_uses() -> int:
+	return Balance.BUCKET_USES + 2 * Economy.lvl("watering")
+
+
 func soil_bedding(amount: float) -> void:
+	amount *= [1.0, 0.65, 0.35][clampi(Economy.lvl("bedding"), 0, 2)]
 	bedding_dirt = clampf(bedding_dirt + amount, 0.0, 1.0)
 
 
@@ -237,7 +278,7 @@ func mess_count() -> int:
 func _build_well(well: Node3D) -> void:
 	var it := Interactable.attach(self, _ground(L.WELL) + Vector3(0.0, 0.0, 0.0), 2.1, func(player: Node) -> String:
 		var held: Dictionary = player.held
-		if held.get("kind", "") == "bucket" and int(held.get("water", 0)) < Balance.BUCKET_USES:
+		if held.get("kind", "") == "bucket" and int(held.get("water", 0)) < bucket_uses():
 			return "Draw water from the well"
 		if held.is_empty():
 			return "(fetch the bucket beside the well)"
@@ -246,7 +287,7 @@ func _build_well(well: Node3D) -> void:
 		if held.get("kind", "") != "bucket":
 			return
 		var nh := held.duplicate()
-		nh["water"] = Balance.BUCKET_USES
+		nh["water"] = bucket_uses()
 		player.play_action("work", 1.4)
 		player.play_sound("well_crank")
 		if well and well.has_meta("swing"):
@@ -400,9 +441,172 @@ func _build_bell() -> void:
 
 # --- network mirror -------------------------------------------------------------
 func net_state() -> Dictionary:
-	return {"bd": Net.q(bedding_dirt, 0.05), "cp": compost}
+	return {"bd": Net.q(bedding_dirt, 0.05), "cp": compost, "lt": lost_tools.size()}
 
 
 func net_apply(d: Dictionary) -> void:
 	bedding_dirt = float(d.get("bd", bedding_dirt))
 	compost = int(d.get("cp", compost))
+	# the guest only needs the count, for the tinker's prompt
+	var n := int(d.get("lt", 0))
+	lost_tools.resize(n)
+	for i in n:
+		if not (lost_tools[i] is Dictionary):
+			lost_tools[i] = {"item": {}, "left": 0.0}
+
+
+# --- M003: notice board, scrapbook, lost tools ----------------------------------------
+func _build_board() -> void:
+	var p := _ground(L.UPGRADE_BOARD)
+	var k := MeshKit.new()
+	k.jitter = 0.03
+	for sx in [-0.55, 0.55]:
+		k.add_stick(p + Vector3(sx, 0, 0), p + Vector3(sx, 1.9, 0), 0.06, 0.05, U.WOOD_DARK)
+	k.add_box(MeshKit.xf_at(p + Vector3(0, 1.35, 0)), Vector3(1.3, 0.85, 0.08), U.WOOD_LIGHT, 0.03)
+	k.add_lathe(Transform3D(Basis(), p + Vector3(0, 1.85, 0)), [Vector2(0.85, 0), Vector2(0.0, 0.32)], 4, Color(0.72, 0.4, 0.3))
+	var notes := [Color(0.98, 0.95, 0.85), Color(0.95, 0.85, 0.7), Color(0.85, 0.92, 0.98), Color(0.98, 0.9, 0.9)]
+	for i in 4:
+		k.add_box(MeshKit.xf_at(p + Vector3(-0.38 + (i % 2) * 0.5 + (i / 2) * 0.12, 1.5 - (i / 2) * 0.33, 0.05), 0.0, Vector3.ONE, Vector3(0, 0, (i - 1.5) * 0.08)), Vector3(0.36, 0.26, 0.01), notes[i], 0.0)
+	U.mesh_node(self, k, Materials.world(), "NoticeBoard")
+	var lbl := Label3D.new()
+	lbl.text = "Upgrades"
+	lbl.font_size = 40
+	lbl.outline_size = 8
+	lbl.modulate = Color(0.42, 0.26, 0.2)
+	lbl.outline_modulate = Color(1, 0.96, 0.88)
+	lbl.pixel_size = 0.005
+	lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	lbl.position = p + Vector3(0, 2.3, 0)
+	add_child(lbl)
+	Interactable.attach(self, p + Vector3(0, 0.5, 0.5), 1.5, func(_player: Node) -> String:
+		return "Look at the upgrade board", func(player: Node) -> void: board_requested.emit(player), 2.4)
+
+
+func _build_scrapbook() -> void:
+	var p := _ground(L.SCRAPBOOK)
+	var k := MeshKit.new()
+	k.jitter = 0.02
+	k.add_stick(p, p + Vector3(0, 0.95, 0), 0.07, 0.05, U.WOOD_DARK)
+	k.add_box(MeshKit.xf_at(p + Vector3(0, 1.0, 0), 0.0, Vector3.ONE, Vector3(-0.45, 0, 0)), Vector3(0.6, 0.05, 0.45), U.WOOD, 0.02)
+	k.add_box(MeshKit.xf_at(p + Vector3(-0.13, 1.06, 0.0), 0.0, Vector3.ONE, Vector3(-0.45, 0, 0.08)), Vector3(0.25, 0.04, 0.34), Color(0.98, 0.95, 0.87), 0.01)
+	k.add_box(MeshKit.xf_at(p + Vector3(0.13, 1.06, 0.0), 0.0, Vector3.ONE, Vector3(-0.45, 0, -0.08)), Vector3(0.25, 0.04, 0.34), Color(0.98, 0.95, 0.87), 0.01)
+	k.add_box(MeshKit.xf_at(p + Vector3(0, 1.03, 0.0), 0.0, Vector3.ONE, Vector3(-0.45, 0, 0)), Vector3(0.56, 0.03, 0.38), Color(0.7, 0.35, 0.35), 0.01)
+	U.mesh_node(self, k, Materials.world(), "Scrapbook")
+	Interactable.attach(self, p + Vector3(0, 0.6, 0.4), 1.4, func(_player: Node) -> String:
+		return "Open the scrapbook", func(player: Node) -> void: scrapbook_requested.emit(player), 1.7)
+
+
+func _build_tinker() -> void:
+	Interactable.attach(self, _ground(L.TOOL_RACK) + Vector3(0, 0.4, 0.6), 1.3, _tinker_action, _tinker_use, 1.9)
+
+
+func tinker_cost() -> int:
+	return maxi(1, Balance.TOOL_RECOVERY_COST - 2 * Economy.lvl("tools"))
+
+
+## Tools that are lost, hidden or carried far away (not in anyone's hands).
+func missing_tools() -> int:
+	var n := lost_tools.size()
+	for pk in _items_root.get_children():
+		if pk is Pickup and not pk.is_queued_for_deletion() and pk.item.get("kind", "") in TOOL_KINDS:
+			var hv: Vector3 = pk.item.get("home", pk.global_position)
+			if pk.global_position.distance_to(hv) > 9.0:
+				n += 1
+	return n
+
+
+func _tinker_action(player: Node) -> String:
+	if not player.held.is_empty():
+		return ""
+	var n := missing_tools()
+	if n == 0:
+		return ""
+	var cost := tinker_cost()
+	var purse := Economy.instance.acorns if Economy.instance else 0
+	if purse < cost:
+		return "(the tinker fetches lost tools for %d acorns — or wait, they come back on their own)" % cost
+	return "Ask the tinker to fetch %d lost tool%s · %d acorns" % [n, "" if n == 1 else "s", cost]
+
+
+func _tinker_use(player: Node) -> void:
+	if missing_tools() == 0 or Economy.instance == null or not Economy.instance.spend(tinker_cost()):
+		return
+	player.play_action("wave", 0.6)
+	player.play_sound("bell", -10.0, 1.6)
+	for lt: Dictionary in lost_tools:
+		_return_tool(lt["item"])
+	lost_tools.clear()
+	for pk in _items_root.get_children():
+		if pk is Pickup and pk.item.get("kind", "") in TOOL_KINDS:
+			var hv: Vector3 = pk.item.get("home", pk.global_position)
+			if pk.global_position.distance_to(hv) > 9.0:
+				pk.queue_free()
+				_return_tool(pk.item)
+	remark.emit("A whistle, a clatter: the tinker brings every lost tool back to the rack.")
+
+
+## A tool went over the edge: it is lost for a while (or until the tinker).
+func lose_tool(item: Dictionary) -> void:
+	var wait: float = Balance.TOOL_AUTO_RETURN_SECONDS * [1.0, 0.5, 0.12][clampi(Economy.lvl("tools"), 0, 2)]
+	lost_tools.append({"item": item.duplicate(true), "left": wait})
+	remark.emit("The %s tumbled off the island! The tinker at the tool rack can fetch it, or it'll turn up eventually." % Items.label(item))
+
+
+func _return_tool(item: Dictionary) -> void:
+	var it := item.duplicate(true)
+	if it.get("kind", "") == "bucket":
+		it["water"] = 0
+	if it.get("kind", "") == "scoop":
+		it["full"] = false
+	var hv: Vector3 = it.get("home", L.TOOL_RACK)
+	Pickup.spawn(_items_root, it, _ground(hv) + Vector3(0, 0.4, 0), resolver, hv)
+
+
+# --- save --------------------------------------------------------------------------
+func save_state() -> Dictionary:
+	var plot_states := []
+	for pl in plots:
+		plot_states.append(pl.net_state())
+	var drops := []
+	for d in get_tree().get_nodes_in_group("droppings"):
+		if not d.is_queued_for_deletion():
+			drops.append({"pos": d.position, "size": d.size, "potty": d.in_potty})
+	var tools := []
+	for pk in _items_root.get_children():
+		if pk is Pickup and not pk.is_queued_for_deletion():
+			tools.append({"item": pk.item, "pos": pk.global_position, "home": pk.home})
+	return {
+		"plots": plot_states, "bowl": bowl.food, "trough": trough.level, "kitchen": kitchen.net_state(),
+		"pantry": pantry.to_dict(), "bedding": bedding_dirt, "compost": compost, "droppings": drops,
+		"items": tools, "lost": lost_tools.duplicate(true), "cart": cart.net_state(),
+	}
+
+
+func load_state(d: Dictionary) -> void:
+	var ps: Array = d.get("plots", [])
+	for i in mini(ps.size(), plots.size()):
+		plots[i].net_apply(ps[i])
+	bowl.set_food(d.get("bowl", {}))
+	trough.level = float(d.get("trough", trough.level))
+	trough.fill(0.0)
+	var kd: Dictionary = d.get("kitchen", {})
+	kitchen.ingredients.assign(kd.get("i", []))
+	kitchen.meal = kd.get("m", {})
+	kitchen.net_apply({"i": kitchen.ingredients, "m": kitchen.meal, "c": false})
+	pantry.from_dict(d.get("pantry", {}))
+	bedding_dirt = float(d.get("bedding", 0.0))
+	compost = int(d.get("compost", 0))
+	for dd: Dictionary in d.get("droppings", []):
+		var dr := Dropping.new()
+		dr.position = dd.get("pos", Vector3.ZERO)
+		add_child(dr)
+		dr.build(float(dd.get("size", 1.0)), bool(dd.get("potty", false)))
+		NetSync.spawned(dr, "dropping", {"size": dr.size, "potty": dr.in_potty, "pos": dr.position, "rot": dr.rotation.y})
+	if d.has("items"):
+		for ch in _items_root.get_children():
+			ch.queue_free()
+		for it: Dictionary in d.get("items", []):
+			Pickup.spawn(_items_root, it.get("item", {}), it.get("pos", Vector3.ZERO) + Vector3(0, 0.15, 0), resolver, it.get("home", Vector3.INF))
+	lost_tools = (d.get("lost", []) as Array).duplicate(true)
+	if d.has("cart"):
+		cart.net_apply(d["cart"])
