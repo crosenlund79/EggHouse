@@ -1,4 +1,4 @@
-# Milestone 002 — design decisions and provisional balancing
+# Design decisions and provisional balancing (Milestones 002 and 003)
 
 Every number below is a **first guess**, chosen so one full egg-to-farewell cycle lasts roughly **35–50 minutes** of attentive play. All tunables live in one file, `src/config/balance.gd` (`Balance`). Change them there; the tests read the same constants.
 
@@ -226,3 +226,119 @@ These stay out of scope:
 - Networking.
 
 `homestead.players` and every interaction take the acting player, so a second local or LAN player can be added later.
+
+
+---
+
+# Milestone 003 — Better Together
+
+All new tunables are in `src/config/balance.gd` (economy, upgrade costs, playtest speeds, weather durations) or next to the code they tune (weather effects in `src/weather/weather_model.gd`, upgrade effects at each station). Every value is a **first guess** for playtesting.
+
+## LAN co-op (2 players)
+
+- **Authority:** the host simulates everything (egg, creature, plants, purse, weather, timers). The guest sends its movement and requests (use, drop, pet, command, buy, rename); the host checks and applies them.
+- **Sync:** fast state (gardeners, egg, creature) at 20 Hz; slow state (stations, purse, weather, scrapbook, speed) at 5 Hz and only when it changes. One-off effects (sounds, emotes, tears) are echoed.
+- **Per player:** own camera, own colours (the guest wears different overalls and hat), own prompts, own panels.
+- **Shared:** one homestead, one purse, one life cycle, one score.
+- **Falls:** each gardener gets their own tumble and parachute; the fall penalty and parachute fee hit the shared score and purse once per incident.
+- **Drop-outs:** the host continues and keeps the guest's held item on the ground. The guest retries every 3 s for 90 s, then returns to its own game. The life cycle is never reset.
+- **Single player** is unchanged: the same code runs with no peer.
+- **Not done:** more than two players, internet play, matchmaking, host migration.
+
+## Acorns (shared currency)
+
+| Source / cost | Amount |
+| --- | --- |
+| Start purse | 30 |
+| Hatching | 6 + up to 6 more for good incubation care |
+| Care allowance | 1 every 45 s (simulated) while wellbeing ≥ 0.6 |
+| Release | 1 per upbringing point (typically 50–90) |
+| Eggs at the cart | 18 (mystery) / 32 (species named) / 50 (species and temperament named) |
+| Parachute fee | egg 5, gardener 2 (never more than you have) |
+| Tool recovery at the tinker bench | 4, minus 2 per Tools level (minimum 1) |
+
+- **Never soft-lock:** if the purse can't cover the cheapest egg, that egg is on credit (free). Fees never go below zero. Lost tools also come back to the rack on their own after 150 s (75 s / 18 s with Tools upgrades).
+- **Persistence:** the homestead is saved every 30 s, after purchases and on quit, as `user://homestead.save` on the host. It stores the purse, upgrades, the egg or creature with its needs, skills and discovered quirks, plants, items, weather and the scrapbook.
+- **No simulation while closed:** time stops when the game closes. Loading continues exactly where it stopped.
+
+## Homestead upgrades (notice board by the cottage)
+
+| Upgrade | Costs | Effect per level | Visible as |
+| --- | --- | --- | --- |
+| Greenhouse | 25, 45 | L1 thermostat: the greenhouse no longer overheats (target 38 → 32.5 °C). L2 sun reflectors: warms about 70 % faster. | Copper stove; reflector dishes |
+| Bedding | 20, 40 | Nest insulation 0.12 → 0.08 → 0.05; the bed gets dirty 35 % / 65 % slower | Wool ring; patchwork cushions in the nest |
+| Garden | 20, 45 | +1 vegetable per harvest and +25 % growth speed per level | Compost bin; scarecrow and cold frame |
+| Watering | 15, 40 | Bucket +2 uses per level. L2: a rain-barrel sprinkler keeps growing beds moist. | Big watering can; rain barrel and sprinklers |
+| Kitchen | 20, 40 | Meals +15 % food value, cooking 50 % faster, pantry +3 slots per level | Spice and herb shelf; copper pot |
+| Playground | 20, 35, 55 | Scratching post, then tunnel, then swing. The creature plays on its own, and pranks are 20 % rarer. | The toys themselves |
+| Sleeping | 20, 40 | Rest recovers 35 % faster in bed per level; more willing to go to bed | Lamp by the nest; little roof over the nest |
+| Tools | 15, 35 | Cheaper tool recovery and faster automatic return | Hooks by the rack; lantern post |
+
+## Egg cart
+
+- **Location:** by the gate. It opens once the nest is empty, after the summary.
+- **Stock:** three eggs, restocked every cycle (deterministic per cycle, the same for both LAN players).
+  - The cheapest is a full mystery.
+  - The middle one names its species.
+  - The dearest names species and temperament.
+  - So acorns buy a choice, not power.
+- **Delivery:** the bought egg is rolled home by the gardeners.
+- **Limit:** only one egg or creature exists at a time.
+
+## Creature individuality
+
+Ten facets per creature, rolled from its seed and independent of species. Some lean on the main trait (energy, cuddliness, sleepiness, independence, mischief). None is ever shown as a number. Each is **discovered** through a reaction the first time it shows, then listed as a quirk in the scrapbook.
+
+| Facet | How it shows |
+| --- | --- |
+| Appetite | Hunger drains ×0.8–1.3. Wolfs down meals, or nibbles. |
+| Preferred foods | A favourite (eaten with joy) and a disliked vegetable (pulls a face, says "bleh", only half the value) |
+| Temperature | Warmth lovers shiver in frost and rain and seek the greenhouse; cool lovers pant in the sun and seek the ice pool, or frolic in frost |
+| Energy | Zoomies, play and toy use versus lounging |
+| Cleanliness | Clean drains ×0.8–1.25. Grooms itself, or rolls in the mud. Brushing works better on tidy ones. |
+| Attention | Trust drains ×0.7–1.4. Cuddly ones adore petting; aloof ones say "hmph" and walk off. |
+| Learning | Skill gains ×0.65–1.45 |
+| Sleep | Rest drains ×0.85–1.2; naps more and in odder places |
+| Independence | Slightly less likely to come when called |
+| Mischief | Prank chance and how soon it pranks again |
+
+## Learned behaviour versus mischief
+
+- **Well trained (manners ≥ 0.55):** obeys, eats from the bowl, sleeps in bed, uses the potty patch, waits for food, enjoys grooming, plays with toys on its own. It also **helps**: carries loose food to the bowl or pantry and brings stray tools back to the rack.
+- **Poorly trained:** pranks, at most one every 18–40 s (sooner for mischievous creatures):
+  - steals tools (and carries them off);
+  - eats or digs up garden vegetables;
+  - knocks props over;
+  - hides food from the bowl;
+  - naps in a silly spot;
+  - blocks a path;
+  - whines for attention;
+  - ignores commands, sometimes pretending to sleep.
+- **Scaling:** consequences grow with size (a big creature sets a dug bed back further and gets a bigger reaction), but everything is recoverable. Plots can be re-sown, tools return, food can be re-made.
+
+## Weather
+
+| Weather | Air °C | Egg cooling | Greenhouse | Garden | Look and sound |
+| --- | --- | --- | --- | --- | --- |
+| Sun | 21 | normal | +3.5 °C, 30 % faster | grows 15 % faster | Bright, warm light |
+| Overcast | 17 | normal | normal | normal | Soft grey light |
+| Rain | 14 | 15 % faster | −1 °C | waters beds and trough | Rain streaks, darker sky, rain loop |
+| Frost | 6 | 35 % faster | −2.5 °C, 10 % slower | grows 30 % slower | Frosted grass, sparkles |
+| Fog | 16 | normal | normal | normal | Thick fog |
+| Wind | 16 | 60 % faster | −0.5 °C | normal | Swaying plants, blowing leaves, wind loop |
+
+- **Duration:** 120–240 simulated seconds per spell; the same weather never repeats twice in a row.
+- **Odds:** sun 28 %, overcast 24 %, rain 18 %, fog 10 %, wind 12 %, frost 8 %.
+- **Low profile:** fewer particles and no extra post-processing.
+
+## Scrapbook
+
+- **Where:** the lectern by the cottage door.
+- **Current creature page:** a live portrait, its name (editable, and the rename is shared in LAN) and the quirks found so far.
+- **Released creature pages:** name, species, temperament, portrait, height, age, score and stars, quirks, favourite food, notable events (pranks, helping, toy use, falls), release date.
+
+## Accelerated playtest
+
+- **Speeds:** `Balance.time_scale` ∈ {1, 2, 5, 10, 20}. It scales only simulation deltas (`Balance.scaled`).
+- **Not scaled:** creature decisions, walking, physics, animation and the camera run in real time, so nothing bursts or skips. Timers are counted down by scaled time, never skipped.
+- **Access:** dev mode only (`--dev`); the host's speed applies to both LAN players.

@@ -5,6 +5,8 @@ extends Node
 ##   -- --autoplay       a bot pushes the egg through every station and back
 ##                       (physics/integration smoke test), prints a report, quits
 ##   -- --view=x,z,dist,yaw,pitch,file.png   one screenshot from a given view
+##                       (add --upgrades=max to show every homestead upgrade,
+##                        --hud to keep the interface, --wait=N to wait N s first)
 
 var main: Node
 var shots_dir := ""
@@ -46,8 +48,15 @@ func _ready() -> void:
 func _single_view() -> void:
 	var v := view_spec.split(",")
 	shots_dir = v[5].get_base_dir()
-	main.hud.visible = false
-	main.interaction.prompts_visible = false
+	var args := OS.get_cmdline_user_args()
+	main.hud.visible = "--hud" in args
+	main.interaction.prompts_visible = "--hud" in args
+	for a in args:
+		if a.begins_with("--wait="):
+			await _wait(float(a.trim_prefix("--wait=")))
+	if "--upgrades=max" in args:
+		for id: String in Balance.UPGRADE_COSTS:
+			main.eco.set_level(id, main.eco.max_level(id))
 	await _wait(1.0)
 	_view(Vector3(float(v[0]), 0.0, float(v[1])), float(v[2]), float(v[3]), float(v[4]))
 	await _wait(2.0)

@@ -1,8 +1,9 @@
 class_name EggCart
 extends Node3D
-## The egg cart by the gate: three mysterious eggs on straw cushions. Their
-## shells differ a little (tint, size, speckles) but say nothing about what
-## is inside. Once the nest is empty, a gardener buys one and rolls it home.
+## The egg cart by the gate: three eggs on straw cushions. The cheapest is a
+## full mystery; the dearer ones come with the egg seller's word on what is
+## inside (the species, then also its temperament), so acorns buy a choice.
+## Once the nest is empty, a gardener buys one and rolls it home.
 ## If the purse can't cover even the cheapest egg, that one is on credit, so
 ## the homestead can never get stuck.
 
@@ -11,7 +12,7 @@ signal buy_requested(slot: int, by: Node)
 const SLOTS := 3
 
 var resolver: AssetResolver
-## [{price, hue, scale, sold}] per slot.
+## [{price, hue, scale, species, trait, sold}] per slot ("" = unknown).
 var offers: Array = []
 var open_for_sale := false
 var _eggs: Array[MeshInstance3D] = []
@@ -53,7 +54,7 @@ func build(res: AssetResolver) -> void:
 	BuildUtil.box_collider(body, MeshKit.xf_at(Vector3(0, 0.55, 0)), Vector3(2.7, 0.5, 1.2))
 	# sign
 	var sign_label := Label3D.new()
-	sign_label.text = "Mystery eggs"
+	sign_label.text = "Eggs for sale"
 	sign_label.font_size = 52
 	sign_label.outline_size = 10
 	sign_label.modulate = Color(0.45, 0.25, 0.18)
@@ -80,13 +81,15 @@ func build(res: AssetResolver) -> void:
 		add_child(mi)
 		_eggs.append(mi)
 		var tag := Label3D.new()
-		tag.font_size = 34
+		tag.font_size = 30
 		tag.outline_size = 8
 		tag.modulate = Color(0.4, 0.26, 0.2)
 		tag.outline_modulate = Color(1, 0.97, 0.9)
-		tag.pixel_size = 0.005
+		tag.pixel_size = 0.0042
+		tag.no_depth_test = true
+		tag.render_priority = 2
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.position = Vector3(x, 1.42 + (0.16 if i == 1 else 0.0), 0.3)
+		tag.position = Vector3(x, 1.36 + (0.24 if i == 1 else 0.0), 0.3)
 		add_child(tag)
 		_tags.append(tag)
 		var slot := i
@@ -104,6 +107,8 @@ func restock(cycle: int) -> void:
 			"price": int(Balance.EGG_PRICES[mini(i, Balance.EGG_PRICES.size() - 1)]),
 			"hue": snappedf(_rng.randf(), 0.01),
 			"scale": snappedf(_rng.randf_range(0.93, 1.07), 0.01),
+			"species": Species.random_id(_rng) if i >= 1 else "",
+			"trait": CreatureMind.TRAITS[_rng.randi() % CreatureMind.TRAITS.size()] if i >= 2 else "",
 			"sold": false,
 		})
 	_refresh()
@@ -144,14 +149,27 @@ func _action(slot: int, player: Node) -> String:
 		return "(put down what you're holding to buy an egg)"
 	var purse := Economy.instance.acorns if Economy.instance else 0
 	var p := price_for(slot, purse)
+	var what := describe(slot)
 	if p == 0:
-		return "Take this egg on credit (pay nothing now)"
+		return "Take this %s on credit (pay nothing now)" % what
 	if purse < p:
-		return "(this egg costs %d acorns — you have %d)" % [p, purse]
-	return "Buy this egg · %d acorns" % p
+		return "(the %s costs %d acorns — you have %d)" % [what, p, purse]
+	return "Buy the %s · %d acorns" % [what, p]
+
+
+## "mystery egg", "Moomph egg" or "playful Moomph egg".
+func describe(slot: int) -> String:
+	var o: Dictionary = offers[slot]
+	var sp := str(o.get("species", ""))
+	if sp == "":
+		return "mystery egg"
+	var tr := str(o.get("trait", ""))
+	return ("%s %s egg" % [tr, Species.display_name(sp)]) if tr != "" else "%s egg" % Species.display_name(sp)
 
 
 func _refresh() -> void:
+	if _eggs.size() < SLOTS:
+		return  # not built (tests)
 	for i in SLOTS:
 		var o: Dictionary = offers[i] if i < offers.size() else {}
 		var sold: bool = o.get("sold", true)
@@ -162,7 +180,11 @@ func _refresh() -> void:
 		var mat := _eggs[i].mesh.surface_get_material(0) as ShaderMaterial
 		mat.set_shader_parameter("hue_shift", float(o["hue"]))
 		_eggs[i].scale = Vector3.ONE * 0.55 * float(o["scale"])
-		_tags[i].text = "%d\nacorns" % int(o["price"])
+		var sp := str(o.get("species", ""))
+		var head := "mystery" if sp == "" else Species.display_name(sp)
+		if str(o.get("trait", "")) != "":
+			head = "%s %s" % [str(o["trait"]), head]
+		_tags[i].text = "%s\n%d acorns" % [head, int(o["price"])]
 
 
 func _process(_delta: float) -> void:

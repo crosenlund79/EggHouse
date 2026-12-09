@@ -106,6 +106,10 @@ func _host() -> void:
 		return
 	var rp: Player = main.net.remote_player()
 	_check("guest gardener wears different colours", rp.model.overalls != main.player.model.overalls)
+	# shared purse, weather and playtest speed come from the host
+	main.eco.earn(37, "")
+	main.weather.set_weather("rain", true)
+	main.set_speed(2.0)
 	var start := rp.global_position
 	var moved := await _wait_for(func() -> bool: return is_instance_valid(rp) and rp.global_position.distance_to(start) > 1.0, 20.0)
 	_check("guest movement mirrored on host", moved)
@@ -129,6 +133,9 @@ func _host() -> void:
 	main.life.dev_complete_incubation()
 	var hatched := await _wait_for(func() -> bool: return main.life.phase == "creature", 20.0)
 	_check("egg hatched on host", hatched)
+	main.set_speed(1.0)
+	var renamed := await _wait_for(func() -> bool: return main.life.creature != null and main.life.creature.creature_name == "Biscuit", 20.0)
+	_check("guest renamed the creature (host-validated)", renamed)
 	var falls_before: int = main.life.upbringing.falls.size()
 	var fell := await _wait_for(func() -> bool: return main.life.upbringing.falls.size() > falls_before, 40.0)
 	_check("guest's fall recorded as a shared penalty", fell)
@@ -161,6 +168,11 @@ func _guest(full: bool) -> void:
 	main.player.intent_move = Vector3(1, 0, 0)
 	await _wait(1.2)
 	main.player.intent_move = Vector3.ZERO
+	var shared := await _wait_for(func() -> bool: return main.eco.acorns >= Balance.START_ACORNS + 37 and main.weather.model.kind == "rain" and is_equal_approx(Balance.time_scale, 2.0), 6.0)
+	_check("shared acorns, weather and speed mirrored", shared, "%d acorns, %s, x%.0f" % [main.eco.acorns, main.weather.model.kind, Balance.time_scale])
+	main.set_speed(5.0)
+	await _wait(0.3)
+	_check("guest cannot change the speed", is_equal_approx(Balance.time_scale, 2.0))
 	# take the brush through the host
 	var brushes := _pickups("brush")
 	_check("brush mirrored", brushes.size() == 1)
@@ -192,6 +204,9 @@ func _guest(full: bool) -> void:
 		var p0 := c.global_position
 		await _wait(6.0)
 		_check("creature has a model and size", c.model != null and c.height() > 0.1, "moved %.1f m" % c.global_position.distance_to(p0))
+		NetSync.request("rename", ["Biscuit"])
+		var named := await _wait_for(func() -> bool: return c.creature_name == "Biscuit", 6.0)
+		_check("rename mirrored back", named)
 	# fall off the edge: our own recovery, the host keeps the score
 	var p: Player = main.player
 	p.global_position = Vector3(L.ISLAND_A + 3.0, -2.0, 0.0)

@@ -30,6 +30,9 @@ func _run() -> void:
 		life.creature.needs.hunger = 0.33
 		life.creature.mind.set_skill("come", 0.61)
 		life.creature.creature_name = "Saveable"
+		life.creature.mind.discover("tidy", "keeps itself spotless")
+		main.weather.set_weather("fog", true)
+		main.scrapbook.add_entry({"name": "Oldie", "species": "moomph", "trait": "lazy", "seed": 5, "score": 70})
 		main.eco.acorns = 77
 		main.homestead.plots[1].set_state(GardenPlot.Stage.GROWING, 0.42, 0.8)
 		main.save_world()
@@ -46,6 +49,9 @@ func _run() -> void:
 			ok = _check("needs restored", absf(c.needs.hunger - 0.33) < 0.02) and ok
 			ok = _check("training restored", absf(c.mind.skill("come") - 0.61) < 0.01) and ok
 			ok = _check("name restored", c.creature_name == "Saveable") and ok
+			ok = _check("discovered quirks restored", c.mind.discovered.get("tidy", "") == "keeps itself spotless") and ok
+		ok = _check("weather restored", main.weather.model.kind == "fog") and ok
+		ok = _check("scrapbook restored", main.scrapbook.entries.size() == 1 and main.scrapbook.entries[0].get("name", "") == "Oldie") and ok
 		ok = _check("no egg alongside the creature", life.egg == null) and ok
 	get_tree().quit(0 if ok else 1)
 

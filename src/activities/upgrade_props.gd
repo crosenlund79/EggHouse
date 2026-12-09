@@ -19,10 +19,12 @@ const COPPER := Color(0.85, 0.52, 0.32)
 const WOOL := Color(0.97, 0.93, 0.85)
 
 var _nodes := {}  # "id:level" -> Node3D
+var _fader: OcclusionFader
 
 
-func build() -> void:
+func build(fader: OcclusionFader = null) -> void:
 	name = "UpgradeProps"
+	_fader = fader
 	_greenhouse()
 	_bedding()
 	_garden()
@@ -224,7 +226,10 @@ func _sleeping() -> void:
 		k2.add_stick(Vector3(cos(a) * r, 0, sin(a) * r), Vector3(cos(a) * r, 2.6, sin(a) * r), 0.06, 0.05, WOOD)
 	for sz in [-1.0, 1.0]:
 		k2.add_quad(Transform3D(), Vector3(-r - 0.3, 2.6, sz * (r + 0.3)), Vector3(r + 0.3, 2.6, sz * (r + 0.3)), Vector3(r + 0.3, 3.3, 0), Vector3(-r - 0.3, 3.3, 0), Color(0.75, 0.42, 0.32))
-	_prop("sleeping", 2, ground(c.x, c.z), k2)
+	var roof := _prop("sleeping", 2, ground(c.x, c.z), k2)
+	# fades like the other buildings when it hides the egg or a gardener
+	if _fader:
+		_fader.register(roof.get_node("Mesh") as GeometryInstance3D, roof.position + Vector3(0, 2.6, 0), r + 0.6)
 
 
 func _tools() -> void:

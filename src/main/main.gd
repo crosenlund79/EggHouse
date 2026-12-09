@@ -124,6 +124,8 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.build()
+	player.item_changed.connect(func(it: Dictionary) -> void:
+		hud.set_status_line("held", "" if it.is_empty() else "Holding: " + Items.label(it), Color(0.3, 0.32, 0.25)))
 	sound = Soundscape.new()
 	add_child(sound)
 	sound.build(resolver, L.GREENHOUSE, Vector3(12.1, 0, 3.0), L.COTTAGE, L.NEST)

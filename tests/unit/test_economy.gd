@@ -51,6 +51,21 @@ func test_egg_cart_cheapest_egg_on_credit_when_broke() -> void:
 	cart.free()
 
 
+func test_egg_cart_dearer_eggs_tell_more() -> void:
+	var cart := EggCart.new()
+	cart.restock(3)
+	check(str(cart.offers[0]["species"]) == "" and str(cart.offers[0]["trait"]) == "", "the cheapest egg is a full mystery")
+	check(str(cart.offers[1]["species"]) in Species.IDS and str(cart.offers[1]["trait"]) == "", "the middle egg names its species")
+	check(str(cart.offers[2]["species"]) in Species.IDS and str(cart.offers[2]["trait"]) in CreatureMind.TRAITS, "the dearest names species and temperament")
+	check(cart.describe(0) == "mystery egg", "mystery label")
+	check(cart.describe(2).contains(str(cart.offers[2]["trait"])), "temperament in the label")
+	var again := EggCart.new()
+	again.restock(3)
+	check(again.offers[1]["species"] == cart.offers[1]["species"], "restock is deterministic per cycle")
+	cart.free()
+	again.free()
+
+
 func test_upbringing_and_incubation_round_trip() -> void:
 	var u := Upbringing.new()
 	u.set_factor("trust", 0.7)

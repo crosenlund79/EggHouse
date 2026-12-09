@@ -325,7 +325,19 @@ func _run() -> void:
 	main.summary.visible = false
 	life.request_new_egg()
 	await _wait(0.5)
-	_check("new egg arrived", life.phase == "egg" and life.egg != null and life.egg != egg)
+	_check("nest empty, cart open", life.phase == "empty" and main.homestead.cart.open_for_sale, life.phase)
+	# buy the cheapest egg at the cart
+	var cart: EggCart = main.homestead.cart
+	var slot := cart.cheapest_slot()
+	var acorns0: int = main.eco.acorns
+	var cart_its: Array[Interactable] = []
+	for ch in cart.get_children():
+		if ch is Interactable:
+			cart_its.append(ch)
+	if slot >= 0 and slot < cart_its.size():
+		await _use(cart_its[slot], "egg")
+	await _wait(1.0)
+	_check("new egg bought at the cart", life.phase == "egg" and life.egg != null and life.egg != egg, "%d -> %d acorns" % [acorns0, main.eco.acorns])
 	t = 0.0
 	while life.egg and life.egg.recovery.is_busy() and t < 20.0:
 		await _wait(0.2)

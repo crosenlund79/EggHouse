@@ -124,7 +124,7 @@ func _build_portrait_stage() -> void:
 	sun.rotation = Vector3(deg_to_rad(-35.0), deg_to_rad(-30.0), 0.0)
 	_vp.add_child(sun)
 	var cam := Camera3D.new()
-	cam.position = Vector3(0, 0.62, 2.5)
+	cam.position = Vector3(0, 0.7, 2.75)
 	cam.rotation.x = deg_to_rad(-6.0)
 	cam.fov = 34.0
 	_vp.add_child(cam)

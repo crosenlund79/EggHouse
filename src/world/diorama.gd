@@ -13,7 +13,11 @@ var greenhouse: Node3D
 var well: Node3D
 
 
-func build(fader: OcclusionFader) -> void:
+var fader: OcclusionFader
+
+
+func build(fader_: OcclusionFader) -> void:
+	fader = fader_
 	name = "Diorama"
 	var terrain := DioramaTerrain.new()
 	terrain.name = "Terrain"

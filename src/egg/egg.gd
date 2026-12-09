@@ -30,6 +30,8 @@ var resolver: AssetResolver
 var ice_bath: IceBath
 var recovery: FallRecovery
 var species_id := ""
+## Temperament promised by the egg seller ("" = left to chance).
+var trait_id := ""
 ## People nearby count as attention (comfort). Set by the life cycle.
 var attention := false
 ## 0..1 while hatching: violent shaking and glowing cracks.
@@ -588,10 +590,11 @@ func _puppet_process(delta: float) -> void:
 
 # --- save ---------------------------------------------------------------------------
 func save_state() -> Dictionary:
-	return {"pal": palette_index, "hue": hue_value, "scale": shell_scale, "species": species_id, "pos": global_position, "temp": temperature.temperature, "inc": incubation.to_dict()}
+	return {"pal": palette_index, "hue": hue_value, "scale": shell_scale, "species": species_id, "trait": trait_id, "pos": global_position, "temp": temperature.temperature, "inc": incubation.to_dict()}
 
 
 func load_state(d: Dictionary) -> void:
 	species_id = str(d.get("species", species_id))
+	trait_id = str(d.get("trait", trait_id))
 	temperature.temperature = float(d.get("temp", temperature.temperature))
 	incubation.from_dict(d.get("inc", {}))

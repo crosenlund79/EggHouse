@@ -73,7 +73,10 @@ func start_egg(delivered: bool, at := Vector3.INF, look := {}) -> void:
 	homestead.cart.open_for_sale = false
 	egg = Egg.new()
 	egg.setup(resolver, mini(progress.rank_index(), Egg.PALETTES.size() - 1) if cycle > 1 else 0, float(look.get("hue", -1.0)), float(look.get("scale", 1.0)))
+	if str(look.get("species", "")) != "":
+		next_species = str(look["species"])
 	egg.species_id = next_species if next_species != "" else Species.random_id(_rng)
+	egg.trait_id = str(look.get("trait", ""))
 	next_species = ""
 	var start := L.EGG_START if at == Vector3.INF else at
 	egg.position = Vector3(start.x, L.height_at(start.x, start.z) + Egg.RADIUS + 0.05, start.z)
@@ -173,17 +176,18 @@ func _hatch() -> void:
 	if egg.shell_material():
 		hue = float(egg.shell_material().get_shader_parameter("hue_shift"))
 	_burst(pos, hue)
+	var sp := _species_for_hatch()
+	var egg_trait := egg.trait_id
 	egg.queue_free()
 	egg = null
 	egg_changed.emit(null)
 	var used := []
 	for e in progress.album:
 		used.append(e.get("name", ""))
-	var sp := _species_for_hatch()
 	var nm := Species.random_name(_rng, used)
 	creature = Creature.new()
 	world.add_child(creature)
-	creature.setup(sp, nm, "", _rng.randi() % 100000, resolver, nav, homestead)
+	creature.setup(sp, nm, egg_trait, _rng.randi() % 100000, resolver, nav, homestead)
 	creature.global_position = Vector3(pos.x, L.height_at(pos.x, pos.z), pos.z)
 	creature.scripted = true
 	creature.model.pose = "happy"
@@ -546,7 +550,7 @@ func buy_egg(slot: int, by: Node) -> void:
 	cart.mark_sold(slot)
 	by.play_action("wave", 0.6)
 	by.play_sound("purchase", -4.0)
-	start_egg(false, cart.egg_position(slot), {"hue": o["hue"], "scale": o["scale"]})
+	start_egg(false, cart.egg_position(slot), {"hue": o["hue"], "scale": o["scale"], "species": o.get("species", ""), "trait": o.get("trait", "")})
 	message.emit("A mysterious egg! Roll it home to the nest%s." % ("" if price > 0 else " (the egg seller says: pay when it's grown)"), 5.0)
 
 

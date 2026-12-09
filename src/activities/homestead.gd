@@ -97,7 +97,7 @@ func build(res: AssetResolver, diorama: Diorama) -> void:
 	pantry.build(res)
 	props = UpgradeProps.new()
 	add_child(props)
-	props.build()
+	props.build(diorama.fader)
 	_build_board()
 	_build_scrapbook()
 	_build_tinker()
