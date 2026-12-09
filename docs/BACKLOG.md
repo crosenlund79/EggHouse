@@ -16,3 +16,4 @@ Record only observations found during approved work. An item here is **not** per
 | 2026-12-09 | Needs pacing was tuned only against the bot (hunger 420 s, thirst 400 s, one watering per bed); real players may find the creature too needy or too easy — tune after playtesting. | M002 balance |
 | 2026-12-09 | Creature pathfinding is a simple grid A* with direct steering; at full size the creature can clip through small props (it is kinematic and pushes nothing but knockables). | M002 creatures |
 | 2026-12-09 | Ideas noticed (not approved): several creatures at once, naming the creature, photo mode at the farewell, gamepad support, a real music score per life stage. | Ideas only |
+| 2026-12-09 | A long Snootle sticks out of the balloon basket (the basket is sized by radius, not length). Reads as funny, but could be revisited. | M002 farewell |
