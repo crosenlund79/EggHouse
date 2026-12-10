@@ -10,6 +10,8 @@ signal message(text: String, seconds: float)
 signal egg_changed(egg: Egg)
 signal creature_changed(creature: Creature)
 signal summary_ready(result: Dictionary)
+## Milestone 004: species, special egg kind and genes of a new hatchling.
+signal hatched(species: String, egg_kind: String, genes: Dictionary)
 
 const L := preload("res://src/world/layout.gd")
 
@@ -77,6 +79,8 @@ func start_egg(delivered: bool, at := Vector3.INF, look := {}) -> void:
 		next_species = str(look["species"])
 	egg.species_id = next_species if next_species != "" else Species.random_id(_rng)
 	egg.trait_id = str(look.get("trait", ""))
+	if str(look.get("special", "")) != "":
+		egg.set_special(str(look["special"]), look.get("genes", {}))
 	next_species = ""
 	var start := L.EGG_START if at == Vector3.INF else at
 	egg.position = Vector3(start.x, L.height_at(start.x, start.z) + Egg.RADIUS + 0.05, start.z)
@@ -178,6 +182,8 @@ func _hatch() -> void:
 	_burst(pos, hue)
 	var sp := _species_for_hatch()
 	var egg_trait := egg.trait_id
+	var egg_genes: Dictionary = egg.genes.duplicate(true)
+	var egg_kind := egg.special
 	egg.queue_free()
 	egg = null
 	egg_changed.emit(null)
@@ -186,10 +192,12 @@ func _hatch() -> void:
 		used.append(e.get("name", ""))
 	var nm := Species.random_name(_rng, used)
 	creature = Creature.new()
+	creature.genes = egg_genes
 	world.add_child(creature)
 	creature.setup(sp, nm, egg_trait, _rng.randi() % 100000, resolver, nav, homestead)
 	creature.global_position = Vector3(pos.x, L.height_at(pos.x, pos.z), pos.z)
 	creature.scripted = true
+	hatched.emit(sp, egg_kind, egg_genes)
 	creature.model.pose = "happy"
 	_shell_cap(creature, hue)
 	NetSync.reg(creature, "creature", true)
@@ -200,7 +208,8 @@ func _hatch() -> void:
 	cam.distance = 5.5
 	creature_changed.emit(creature)
 	var info := Species.info(sp)
-	message.emit("It's a %s! Say hello to %s." % [info["name"], nm], 5.0)
+	var looks := CreatureLook.describe(egg_genes)
+	message.emit("It's a %s%s! Say hello to %s." % [info["name"], (" (" + looks + ")") if looks != "" else "", nm], 5.0)
 	await get_tree().create_timer(2.6).timeout
 	message.emit("%s seems %s. %s" % [nm, _trait_words(creature.mind.trait_name), info["blurb"]], 6.0)
 	await get_tree().create_timer(2.4).timeout
@@ -331,6 +340,9 @@ func _on_fall(who: String) -> void:
 		NetSync.request("fell", [who])
 		return
 	if phase in ["summary"]:
+		return
+	if Expedition.away:
+		message.emit("Whoops! A little parachute ride. (No harm done on expeditions.)", 3.0)
 		return
 	var penalty := upbringing.record_fall(who)
 	var fee := eco.fee(Balance.FALL_FEE_EGG if who == "egg" else Balance.FALL_FEE_PLAYER) if eco else 0
@@ -509,7 +521,7 @@ func _finish(f: Dictionary) -> void:
 		"scrap": {
 			"name": f["name"], "species": f["species"], "trait": f["trait"], "seed": int(f.get("seed", 0)),
 			"height": float(f.get("height", 1.0)), "age": float(f.get("age", 0.0)), "score": total, "stars": upbringing.stars(),
-			"quirks": f.get("quirks", []), "favourite": f.get("favourite", ""), "cycle": cycle,
+			"quirks": f.get("quirks", []), "favourite": f.get("favourite", ""), "cycle": cycle, "genes": f.get("genes", {}),
 			"events": f.get("events", []) + (["Took %d tumble%s off the edge." % [upbringing.falls.size(), "" if upbringing.falls.size() == 1 else "s"]] if upbringing.falls.size() > 0 else []),
 			"date": Time.get_date_string_from_system(),
 		},
@@ -550,8 +562,40 @@ func buy_egg(slot: int, by: Node) -> void:
 	cart.mark_sold(slot)
 	by.play_action("wave", 0.6)
 	by.play_sound("purchase", -4.0)
-	start_egg(false, cart.egg_position(slot), {"hue": o["hue"], "scale": o["scale"], "species": o.get("species", ""), "trait": o.get("trait", "")})
+	start_egg(false, cart.egg_position(slot), {"hue": o["hue"], "scale": o["scale"], "species": o.get("species", ""), "trait": o.get("trait", ""),
+		"special": o.get("special", ""), "genes": o.get("genes", {})})
 	message.emit("A mysterious egg! Roll it home to the nest%s." % ("" if price > 0 else " (the egg seller says: pay when it's grown)"), 5.0)
+
+
+# --- the egg shelf (Milestone 004) ---------------------------------------------------------
+## Puts the incubating egg to rest: its record (look, kind and incubation
+## state) goes to the shelf and the nest is free. No loss, no copy.
+func shelve_egg() -> Dictionary:
+	if egg == null or not is_instance_valid(egg):
+		return {}
+	var es := egg.save_state()
+	var rec := {"egg": egg.special, "species": egg.species_id, "genes": egg.genes.duplicate(true), "hue": egg.hue_value,
+		"scale": egg.shell_scale, "trait": egg.trait_id, "from": "home", "state": es}
+	for p in players:
+		p.egg = null
+	egg.queue_free()
+	egg = null
+	egg_changed.emit(null)
+	return rec
+
+
+## Wakes a resting egg from the shelf (or one found on an expedition).
+func start_from_record(rec: Dictionary, at: Vector3) -> void:
+	var genes: Dictionary = rec.get("genes", {})
+	var tr := str(rec.get("trait", ""))
+	if tr == "":
+		tr = str(genes.get("trait", ""))
+	var kind := str(rec.get("egg", ""))
+	start_egg(false, at, {"hue": float(rec.get("hue", -1.0)), "scale": float(rec.get("scale", 1.0)), "species": str(rec.get("species", "")),
+		"trait": tr, "special": kind, "genes": genes})
+	var st: Dictionary = rec.get("state", {})
+	if not st.is_empty():
+		egg.load_state(st)
 
 
 ## Dev: skip straight to a new egg, whatever is happening.
@@ -622,13 +666,13 @@ func on_remote_fall() -> void:
 func _creature_info() -> Dictionary:
 	if creature == null or not is_instance_valid(creature):
 		return {}
-	return {"sp": creature.species_id, "nm": creature.creature_name, "tr": creature.mind.trait_name, "sd": creature.creature_seed}
+	return {"sp": creature.species_id, "nm": creature.creature_name, "tr": creature.mind.trait_name, "sd": creature.creature_seed, "gn": creature.genes}
 
 
 func net_state() -> Dictionary:
 	var d := {"ph": phase, "cy": cycle}
 	if egg and is_instance_valid(egg):
-		d["egg"] = {"pal": egg.palette_index, "hue": egg.hue_value, "sc": egg.shell_scale}
+		d["egg"] = {"pal": egg.palette_index, "hue": egg.hue_value, "sc": egg.shell_scale, "spc": egg.special, "gn": egg.genes}
 	if creature and is_instance_valid(creature):
 		d["cr"] = _creature_info()
 	if _balloon and is_instance_valid(_balloon):
@@ -645,7 +689,9 @@ func net_apply(d: Dictionary) -> void:
 		if egg:
 			egg = null
 			egg_changed.emit(null)
-	elif egg == null or not is_instance_valid(egg):
+	elif egg == null or not is_instance_valid(egg) or egg.special != str(ei.get("spc", "")) or egg.hue_value != float(ei.get("hue", egg.hue_value)):
+		if egg and is_instance_valid(egg):
+			egg.queue_free()
 		_mirror_egg(ei)
 	var ci: Dictionary = d.get("cr", {})
 	if ci.is_empty():
@@ -674,6 +720,7 @@ func net_apply(d: Dictionary) -> void:
 func _mirror_egg(ei: Dictionary) -> void:
 	egg = Egg.new()
 	egg.setup(resolver, int(ei.get("pal", 0)), float(ei.get("hue", -1.0)), float(ei.get("sc", 1.0)))
+	egg.set_special(str(ei.get("spc", "")), ei.get("gn", {}))
 	egg.zones = diorama.zones
 	egg.ice_bath = diorama.ice_bath
 	diorama.ice_bath.egg = egg
@@ -688,6 +735,7 @@ func _mirror_creature(ci: Dictionary) -> void:
 	if creature and is_instance_valid(creature):
 		return
 	creature = Creature.new()
+	creature.genes = ci.get("gn", {})
 	world.add_child(creature)
 	creature.setup(str(ci.get("sp", "fluffle")), str(ci.get("nm", "Pip")), str(ci.get("tr", "")), int(ci.get("sd", 0)), resolver, nav, homestead)
 	NetSync.reg(creature, "creature", true)
@@ -766,11 +814,12 @@ func load_state(d: Dictionary) -> bool:
 		var es: Dictionary = d["egg"]
 		cycle -= 1  # start_egg counts the cycle again
 		next_species = str(es.get("species", next_species))
-		start_egg(false, es.get("pos", Vector3.INF), {"hue": es.get("hue", -1.0), "scale": es.get("scale", 1.0)})
+		start_egg(false, es.get("pos", Vector3.INF), {"hue": es.get("hue", -1.0), "scale": es.get("scale", 1.0), "special": es.get("special", ""), "genes": es.get("genes", {})})
 		egg.load_state(es)
 	elif ph == "creature" and d.has("creature"):
 		var cs: Dictionary = d["creature"]
 		creature = Creature.new()
+		creature.genes = cs.get("genes", {})
 		world.add_child(creature)
 		creature.setup(str(cs.get("species", "fluffle")), str(cs.get("name", "Pip")), str(cs.get("trait", "")), int(cs.get("seed", 1)), resolver, nav, homestead)
 		var pos: Vector3 = cs.get("pos", L.PLAZA)

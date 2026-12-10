@@ -15,6 +15,8 @@ var resolver: AssetResolver
 ## [{price, hue, scale, species, trait, sold}] per slot ("" = unknown).
 var offers: Array = []
 var open_for_sale := false
+## Milestone 004: special egg kinds the seller can now order (from errands).
+var special_kinds: Array = []
 var _eggs: Array[MeshInstance3D] = []
 var _tags: Array[Label3D] = []
 var _rng := RandomNumberGenerator.new()
@@ -111,6 +113,12 @@ func restock(cycle: int) -> void:
 			"trait": CreatureMind.TRAITS[_rng.randi() % CreatureMind.TRAITS.size()] if i >= 2 else "",
 			"sold": false,
 		})
+	# once unlocked, the dearest slot is sometimes a special egg
+	if not special_kinds.is_empty() and _rng.randf() < 0.6:
+		var kind: String = special_kinds[_rng.randi() % special_kinds.size()]
+		var rec := SpecialEggs.make(kind, _rng, "cart")
+		offers[SLOTS - 1] = {"price": int(Balance.EGG_PRICES[Balance.EGG_PRICES.size() - 1]) + 25, "hue": rec["hue"], "scale": rec["scale"],
+			"species": rec["species"], "trait": "", "sold": false, "special": kind, "genes": rec["genes"]}
 	_refresh()
 
 
@@ -160,6 +168,8 @@ func _action(slot: int, player: Node) -> String:
 ## "mystery egg", "Moomph egg" or "playful Moomph egg".
 func describe(slot: int) -> String:
 	var o: Dictionary = offers[slot]
+	if str(o.get("special", "")) != "":
+		return SpecialEggs.display_name(str(o["special"]))
 	var sp := str(o.get("species", ""))
 	if sp == "":
 		return "mystery egg"
@@ -184,6 +194,8 @@ func _refresh() -> void:
 		var head := "mystery" if sp == "" else Species.display_name(sp)
 		if str(o.get("trait", "")) != "":
 			head = "%s %s" % [str(o["trait"]), head]
+		if str(o.get("special", "")) != "":
+			head = SpecialEggs.display_name(str(o["special"]))
 		_tags[i].text = "%s\n%d acorns" % [head, int(o["price"])]
 
 

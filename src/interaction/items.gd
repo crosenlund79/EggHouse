@@ -11,7 +11,10 @@ const VEG_KINDS := ["carrot", "cabbage", "lettuce", "tomato", "radish"]
 const VEG_COLORS := {
 	"carrot": Color(0.95, 0.52, 0.18), "cabbage": Color(0.55, 0.78, 0.42), "lettuce": Color(0.66, 0.88, 0.45),
 	"tomato": Color(0.92, 0.25, 0.18), "radish": Color(0.88, 0.3, 0.45),
+	"sunroot": Color(0.98, 0.74, 0.25), "glowberry": Color(0.45, 0.85, 0.95), "moonbean": Color(0.82, 0.8, 0.98), "puffcap": Color(0.92, 0.5, 0.5),
 }
+## Milestone 004: unusual crops grown from expedition seeds.
+const EXOTIC_VEG := ["sunroot", "glowberry", "moonbean", "puffcap"]
 const LEAF := Color(0.36, 0.66, 0.28)
 
 
@@ -137,6 +140,21 @@ static func veg_mesh(k: MeshKit, veg: String, xf: Transform3D, s: float) -> void
 			k.add_blob(xf * MeshKit.xf_at(Vector3.ZERO, 0.0, Vector3.ONE * s), Vector3(0.07, 0.08, 0.07), c, 1, 0.05)
 			for i in 3:
 				k.add_blob(xf * MeshKit.xf_at(Vector3((i - 1) * 0.04, 0.14, 0) * s, 0.0, Vector3.ONE * s), Vector3(0.03, 0.07, 0.012), LEAF, 0, 0.1)
+		"sunroot":
+			k.add_blob(xf * MeshKit.xf_at(Vector3.ZERO, 0.4, Vector3.ONE * s), Vector3(0.11, 0.08, 0.08), c, 1, 0.3, 5)
+			k.add_blob(xf * MeshKit.xf_at(Vector3(0.07, -0.02, 0.03) * s, 0.0, Vector3.ONE * s), Vector3(0.06, 0.05, 0.05), c.darkened(0.1), 1, 0.3, 6)
+			k.add_stick(xf * (Vector3(0, 0.05, 0) * s), xf * (Vector3(0, 0.18, 0) * s), 0.012 * s, 0.006 * s, LEAF, 4)
+		"glowberry":
+			for i in 5:
+				var a := TAU * i / 5.0
+				var gc := c
+				gc.a = 0.6
+				k.add_blob(xf * MeshKit.xf_at(Vector3(cos(a) * 0.05, (i % 2) * 0.03, sin(a) * 0.05) * s, 0.0, Vector3.ONE * s), Vector3.ONE * 0.04, gc, 1, 0.0)
+		"moonbean":
+			k.add_blob(xf * MeshKit.xf_at(Vector3.ZERO, 0.0, Vector3.ONE * s, Vector3(0, 0, 0.5)), Vector3(0.05, 0.13, 0.04), c, 1, 0.05)
+		"puffcap":
+			k.add_cylinder(xf * MeshKit.xf_at(Vector3(0, -0.06, 0) * s, 0.0, Vector3.ONE * s), 0.03, 0.025, 0.08, 8, Color(0.96, 0.93, 0.86))
+			k.add_lathe(xf * MeshKit.xf_at(Vector3(0, 0.02, 0) * s, 0.0, Vector3.ONE * s), [Vector2(0.09, 0), Vector2(0.08, 0.04), Vector2(0.0, 0.08)], 10, c, Callable(), true, false)
 		_:
 			k.add_blob(xf * MeshKit.xf_at(Vector3.ZERO, 0.0, Vector3.ONE * s), Vector3(0.12, 0.1, 0.12), c, 1, 0.18, VEG_KINDS.find(veg))
 			k.add_blob(xf * MeshKit.xf_at(Vector3(0, 0.03, 0) * s, 0.0, Vector3.ONE * s), Vector3(0.13, 0.06, 0.13), c.darkened(0.12), 1, 0.25, 3)

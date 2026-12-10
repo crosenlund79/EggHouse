@@ -108,6 +108,33 @@ static func _crop(plants: MeshKit, k: MeshKit, kind: String, p: Vector3, stage: 
 				for i in 4:
 					var ripe := stage > 0.6 or i % 2 == 0
 					plants.add_blob(MeshKit.xf_at(p + Vector3(rng.randf_range(-0.1, 0.1), rng.randf_range(0.2, 0.55) * s, rng.randf_range(-0.1, 0.1))), Vector3(0.04, 0.04, 0.04), Color(0.9, 0.22, 0.15, 0.5) if ripe else Color(0.6, 0.78, 0.3, 0.5), 1, 0.0, i)
+		"sunroot":
+			for i in 5:
+				var a := TAU * i / 5.0 + rng.randf() * 0.3
+				var tip := p + Vector3(cos(a) * 0.1, 0.26 + rng.randf() * 0.08, sin(a) * 0.1) * s
+				plants.add_stick(p, tip, 0.014, 0.008, Color(0.5, 0.62, 0.25, 0.8), 3)
+				plants.add_blob(MeshKit.xf_at(tip), Vector3(0.05, 0.02, 0.05) * s, Color(0.62, 0.7, 0.28, 1.0), 1, 0.2, i)
+			if stage > 0.5:
+				k.add_blob(MeshKit.xf_at(p + Vector3(0, 0.02, 0)), Vector3(0.08, 0.05, 0.07) * s, Color(0.98, 0.74, 0.25), 1, 0.3, 4)
+		"glowberry":
+			plants.add_blob(MeshKit.xf_at(p + Vector3(0, 0.12, 0) * s), Vector3(0.14, 0.12, 0.14) * s, Color(0.28, 0.5, 0.42), 1, 0.3, 2, 0.3)
+			if stage > 0.4:
+				for i in 6:
+					var a := TAU * i / 6.0
+					plants.add_blob(MeshKit.xf_at(p + Vector3(cos(a) * 0.12, 0.14 + (i % 2) * 0.05, sin(a) * 0.12) * s), Vector3.ONE * 0.03, Color(0.5, 0.9, 1.0, 0.0), 1, 0.0, i)
+		"moonbean":
+			k.add_stick(p, p + Vector3(0, 0.6, 0) * s, 0.012, 0.01, Color(0.7, 0.6, 0.45), 4)
+			for i in 5:
+				plants.add_blob(MeshKit.xf_at(p + Vector3(sin(i * 2.1) * 0.07, 0.12 + i * 0.1, cos(i * 2.1) * 0.07) * Vector3(1, s, 1)), Vector3(0.07, 0.03, 0.05) * s, Color(0.55, 0.68, 0.6), 1, 0.2, i, 0.6)
+			if stage > 0.5:
+				for i in 3:
+					plants.add_blob(MeshKit.xf_at(p + Vector3(0.06, 0.2 + i * 0.12, 0) * Vector3(1, s, 1)), Vector3(0.025, 0.07, 0.02), Color(0.85, 0.83, 1.0, 1.0), 1, 0.0, i)
+		"puffcap":
+			for i in 3:
+				var q := p + Vector3(rng.randf_range(-0.09, 0.09), 0, rng.randf_range(-0.09, 0.09))
+				var h := (0.06 + rng.randf() * 0.06) * s
+				k.add_cylinder(MeshKit.xf_at(q), 0.022 * s, 0.018 * s, h, 6, Color(0.96, 0.93, 0.86))
+				k.add_lathe(MeshKit.xf_at(q + Vector3(0, h, 0)), [Vector2(0.07 * s, 0), Vector2(0.065 * s, 0.03 * s), Vector2(0.0, 0.06 * s)], 10, Color(0.92, 0.5, 0.5), Callable(), true, false)
 		"sprout":
 			var n := 1 + int(stage * 2)
 			for i in n:

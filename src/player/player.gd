@@ -49,6 +49,7 @@ func setup(res: AssetResolver, id := 1) -> void:
 	resolver = res
 	player_id = id
 	name = "Gardener%d" % id
+	add_to_group("gardeners")
 	collision_layer = 2
 	collision_mask = 1 | 4 | 64
 	floor_max_angle = deg_to_rad(50.0)

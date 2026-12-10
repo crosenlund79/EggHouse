@@ -102,6 +102,7 @@ func build() -> void:
 		["Rotate camera", "Right-drag", ",  ."],
 		["Tilt / zoom", "Right-drag / wheel", "PgUp PgDn / Z X"],
 		["Call the egg back", "R", "R"],
+		["Map · bag & errands · fly home", "M · B · G G", "M · B · G G"],
 		["Menu · help · interface", "Esc · H · U", "Esc · H · U"],
 	]
 	for r in rows.size():

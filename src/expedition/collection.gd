@@ -25,6 +25,11 @@ var befriended := {}       # destination id -> wild creatures befriended
 var finds := {}            # item id -> total ever found (scrapbook)
 
 
+## Station improvements fitted at home (mirrors `improvements` for the
+## simulation hooks: Incubation, GardenPlot).
+static var fitted: Array = []
+
+
 func _init() -> void:
 	unlocked = Destinations.starting_unlocked()
 

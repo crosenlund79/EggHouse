@@ -40,6 +40,14 @@ var in_nest := false
 var palette_index := 0
 ## Shell tint and size of this particular egg (egg cart eggs differ a little).
 var hue_value := 0.0
+## Milestone 004: the kind of special egg ("" = an ordinary mystery egg,
+## "bred" = a family egg from an expedition) and the looks it passes on.
+var special := ""
+var genes := {}
+var _special_fx: Node3D
+var _special_light: OmniLight3D
+var _hum: AudioStreamPlayer3D
+var _special_t := 10.0
 var shell_scale := 1.0
 
 var _mat: ShaderMaterial
@@ -136,6 +144,100 @@ func _build_mesh(palette: int) -> void:
 
 func shell_material() -> ShaderMaterial:
 	return _mat
+
+
+## Turns this into a special egg: glowing markings, a pattern, particles,
+## a soft hum, and (for some kinds) a different taste in temperature.
+func set_special(kind: String, g: Dictionary) -> void:
+	special = kind
+	genes = g.duplicate(true)
+	if kind == "":
+		return
+	var info := SpecialEggs.info(kind)
+	var col := SpecialEggs.glow_of({"egg": kind, "genes": genes})
+	var pat := int(info.get("pattern", 0))
+	if kind == "bred":
+		# family eggs inherit a hint of a parent's markings, never the creature
+		pat = {"stripes": 1, "stars": 2, "spots": 5, "swirl": 6}.get(str(genes.get("pattern", "")), 5)
+		if col.a <= 0.0:
+			col = Color(1.0, 0.85, 0.7)
+	_mat.set_shader_parameter("special_col", Vector3(col.r, col.g, col.b))
+	_mat.set_shader_parameter("special_amt", 0.55 if kind == "bred" else 1.0)
+	_mat.set_shader_parameter("special_pattern", pat)
+	_mat.set_shader_parameter("iridescence", 1.0 if kind == "prismatic" else (0.25 if kind == "celestial" else 0.0))
+	incubation.shift = float(info.get("shift", 0.0))
+	incubation.comfort_mul = float(info.get("comfort", 1.0))
+	_special_fx = Node3D.new()
+	_special_fx.name = "SpecialFx"
+	add_child(_special_fx)
+	var pt := CPUParticles3D.new()
+	pt.amount = 14
+	pt.lifetime = 2.6
+	pt.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	pt.emission_sphere_radius = RADIUS * 1.05
+	pt.direction = Vector3.UP
+	pt.spread = 25.0
+	pt.gravity = Vector3(0, -0.4 if kind == "frostborn" else 0.35, 0)
+	pt.initial_velocity_min = 0.05
+	pt.initial_velocity_max = 0.25
+	pt.scale_amount_min = 0.4
+	pt.scale_amount_max = 1.0
+	var q := QuadMesh.new()
+	q.size = Vector2(0.09, 0.09)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = DiscoverySpot._star_texture()
+	q.material = m
+	pt.mesh = q
+	var grad := Gradient.new()
+	grad.set_color(0, Color(col.r, col.g, col.b, 0.0))
+	grad.add_point(0.2, Color(col.r, col.g, col.b, 0.9))
+	grad.set_color(grad.get_point_count() - 1, Color(col.r, col.g, col.b, 0.0))
+	pt.color_ramp = grad
+	if kind == "prismatic":
+		pt.hue_variation_min = -1.0
+		pt.hue_variation_max = 1.0
+	pt.local_coords = false
+	_special_fx.add_child(pt)
+	if not GameSettings.is_low():
+		_special_light = OmniLight3D.new()
+		_special_light.light_color = col
+		_special_light.light_energy = 0.8
+		_special_light.omni_range = 2.6
+		_special_light.shadow_enabled = false
+		_special_fx.add_child(_special_light)
+	_hum = AudioStreamPlayer3D.new()
+	_hum.unit_size = 2.2
+	_hum.max_distance = 14.0
+	_hum.volume_db = -14.0
+	add_child(_hum)
+	var hs := resolver.get_audio("egg_glow", true) if resolver else null
+	if hs:
+		_hum.stream = hs
+		_hum.pitch_scale = {"sunstone": 1.0, "twilight": 0.8, "frostborn": 1.25, "celestial": 0.9, "wildbloom": 1.1, "prismatic": 1.15}.get(kind, 1.0)
+		_hum.autoplay = true
+
+
+## Special eggs show off now and then: a little twirl and a chime.
+func _special_tick(delta: float) -> void:
+	if special == "" or _special_fx == null:
+		return
+	if _special_light:
+		_special_light.light_energy = 0.6 + 0.35 * sin(Time.get_ticks_msec() * 0.0017)
+	_special_fx.global_rotation = Vector3.ZERO
+	if Net.is_client() or hatch_shake > 0.0:
+		return
+	_special_t -= delta
+	if _special_t <= 0.0:
+		_special_t = _rng.randf_range(10.0, 18.0)
+		sleeping = false
+		apply_torque_impulse(global_basis.y * mass * 0.5 * (1.0 if _rng.randf() < 0.5 else -1.0))
+		_pulse = 1.0
+		_say("egg_chime", "shimmer")
 
 
 func _build_audio() -> void:
@@ -319,6 +421,7 @@ func _process(delta: float) -> void:
 	_roll_player.pitch_scale = clampf(0.75 + spin * 0.08, 0.7, 1.4)
 	if hatch_shake <= 0.0:
 		_update_life(delta)
+	_special_tick(delta)
 
 
 ## Signs of life grow more frequent and lively as hatching approaches.
@@ -586,11 +689,13 @@ func _puppet_process(delta: float) -> void:
 	var target_db := linear_to_db(clampf(speed / 1.6, 0.0, 1.0) * 0.9) if speed > 0.08 and not in_water else -80.0
 	_roll_player.volume_db = lerpf(_roll_player.volume_db, maxf(target_db, -80.0), clampf(delta * 8.0, 0.0, 1.0))
 	_roll_player.pitch_scale = clampf(0.75 + speed * 0.4, 0.7, 1.4)
+	_special_tick(delta)
 
 
 # --- save ---------------------------------------------------------------------------
 func save_state() -> Dictionary:
-	return {"pal": palette_index, "hue": hue_value, "scale": shell_scale, "species": species_id, "trait": trait_id, "pos": global_position, "temp": temperature.temperature, "inc": incubation.to_dict()}
+	return {"pal": palette_index, "hue": hue_value, "scale": shell_scale, "species": species_id, "trait": trait_id, "pos": global_position, "temp": temperature.temperature, "inc": incubation.to_dict(),
+		"special": special, "genes": genes.duplicate(true)}
 
 
 func load_state(d: Dictionary) -> void:

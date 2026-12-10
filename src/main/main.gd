@@ -33,6 +33,12 @@ var dev_enabled := false
 var net: NetGame
 var eco: Economy
 var upgrades_panel: UpgradePanel
+# Milestone 004: expeditions
+var expo: Expedition
+var props: ExpeditionProps
+var world_map: WorldMap
+var bag_panel: BagPanel
+var storage_panel: StoragePanel
 var bot_run := false
 var _autosave_t := 30.0
 var _save_soon := -1.0
@@ -76,6 +82,9 @@ func _ready() -> void:
 	eco = Economy.new()
 	add_child(eco)
 	NetSync.reg(eco, "eco")
+	expo = Expedition.new()
+	add_child(expo)
+	expo.setup(self)
 	if not Net.is_client() and not Net.cli_join_done:
 		for a in args:
 			if a.begins_with("--join="):
@@ -149,6 +158,10 @@ func _ready() -> void:
 			_mark_dirty()
 		net_show_summary(r)
 		NetSync.fx(self, "net_show_summary", [r]))
+	props = ExpeditionProps.new()
+	add_child(props)
+	props.build(expo, life, resolver, fader)
+	homestead.cart.special_kinds = expo.collection.cart_special
 	weather = Weather.new()
 	add_child(weather)
 	weather.life = life
@@ -192,6 +205,26 @@ func _ready() -> void:
 	upgrades_panel.build(eco)
 	upgrades_panel.buy.connect(buy_upgrade)
 	homestead.board_requested.connect(func(by: Node) -> void: _open_for(by, "open_board"))
+	world_map = WorldMap.new()
+	add_child(world_map)
+	world_map.build(expo.collection)
+	world_map.fly.connect(func(d: String, bring: bool) -> void: expo.begin_travel(d, bring))
+	bag_panel = BagPanel.new()
+	add_child(bag_panel)
+	bag_panel.build(expo.collection)
+	storage_panel = StoragePanel.new()
+	add_child(storage_panel)
+	storage_panel.build(expo.collection)
+	storage_panel.block_reason = props.choose_block_reason
+	storage_panel.chosen.connect(func(i: int) -> void: props.choose_egg(i, player))
+	props.map_requested.connect(func(by: Node) -> void: _open_for(by, "open_map"))
+	props.shelf_requested.connect(func(by: Node) -> void: _open_for(by, "open_shelf"))
+	expo.changed.connect(func() -> void:
+		homestead.cart.special_kinds = expo.collection.cart_special
+		if bag_panel.visible:
+			bag_panel.refresh()
+		if storage_panel.visible:
+			storage_panel.refresh())
 	homestead.scrapbook_requested.connect(func(by: Node) -> void: _open_for(by, "open_scrapbook"))
 	summary = SummaryPanel.new()
 	add_child(summary)
@@ -299,15 +332,20 @@ func _on_creature_changed(c: Creature) -> void:
 func _process(delta: float) -> void:
 	_save_tick(delta)
 	var v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if (upgrades_panel and upgrades_panel.visible) or (has_node("Scrapbook") and get_node("Scrapbook").visible):
+	if (upgrades_panel and upgrades_panel.visible) or (has_node("Scrapbook") and get_node("Scrapbook").visible) or _panel_open():
 		v = Vector2.ZERO
 	player.intent_move = cam.flat_right() * v.x - cam.flat_forward() * v.y
 	cam.key_rotate = Input.get_axis("cam_rotate_right", "cam_rotate_left")
 	cam.key_zoom = Input.get_axis("cam_zoom_in", "cam_zoom_out")
 	cam.key_tilt = Input.get_axis("cam_tilt_down", "cam_tilt_up")
-	if egg:
+	if egg and not Expedition.away:
 		_update_station_messages()
-	_tips(delta)
+	if not Expedition.away:
+		_tips(delta)
+
+
+func _panel_open() -> bool:
+	return (world_map and world_map.visible) or (bag_panel and bag_panel.visible) or (storage_panel and storage_panel.visible)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -342,6 +380,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("recall_egg"):
 		var fwd := cam.flat_forward() if player.velocity.length() < 0.1 else player.velocity
 		_act_or_request("recall", [fwd], func() -> void: recall_for(player, fwd))
+	elif event.is_action_pressed("expo_bag"):
+		bag_panel.toggle()
+	elif event.is_action_pressed("expo_map"):
+		if expo.is_away():
+			hud.toast("You're in %s. Press G twice (or use the balloon) to fly home." % Destinations.display_name(expo.dest), 3.0)
+		else:
+			open_map()
+	elif event.is_action_pressed("expo_home"):
+		expo.request_return(player)
 	elif event.is_action_pressed("toggle_help"):
 		hud.toggle_help()
 	elif event.is_action_pressed("toggle_ui"):
@@ -556,6 +603,18 @@ func open_scrapbook() -> void:
 	scrapbook.open()
 
 
+func open_map() -> void:
+	world_map.can_bring = expo.bring_reason() == ""
+	world_map.bring_why = expo.bring_reason()
+	world_map.bring_name = life.creature.creature_name if life.creature and is_instance_valid(life.creature) else ""
+	world_map.allow_travel = expo.travel_block_reason() == ""
+	world_map.open()
+
+
+func open_shelf() -> void:
+	storage_panel.open()
+
+
 func buy_upgrade(id: String) -> void:
 	if Net.is_client():
 		NetSync.request("upgrade", [id])
@@ -591,6 +650,14 @@ func net_request_extra(p: Player, kind: String, args: Array) -> void:
 		"rename":
 			if args.size() > 0:
 				rename_creature(str(args[0]))
+		"travel":
+			if args.size() > 1:
+				expo.begin_travel(str(args[0]), bool(args[1]))
+		"return":
+			expo.begin_return()
+		"choose_egg":
+			if args.size() > 0:
+				props.choose_egg(int(args[0]), p)
 
 
 ## Accelerated playtest: simulation speed only (needs, incubation, growth,
@@ -646,6 +713,8 @@ func save_world() -> void:
 	}
 	data["weather"] = weather.save_state()
 	data["scrapbook"] = scrapbook.to_save()
+	data["expo"] = expo.to_save()
+	data["props"] = props.save_state()
 	SaveGame.write(data)
 
 
@@ -661,6 +730,12 @@ func _load_world() -> bool:
 		weather.load_state(d["weather"])
 	var sb: Array = d.get("scrapbook", [])
 	scrapbook.from_save(sb)
+	if d.has("expo"):
+		expo.from_save(d["expo"])
+	if d.has("props"):
+		props.load_state(d["props"])
+	props.refresh()
+	homestead.cart.special_kinds = expo.collection.cart_special
 	if not life.load_state(d.get("life", {})):
 		return false
 	print("EggHouse: homestead restored from ", SaveGame.path)

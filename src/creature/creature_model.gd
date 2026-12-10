@@ -44,12 +44,12 @@ var _leg_base := []
 var _rng := RandomNumberGenerator.new()
 
 
-func build(species_id: String, seed_value: int) -> void:
+func build(species_id: String, seed_value: int, genes := {}) -> void:
 	species = species_id
 	_rng.seed = seed_value
 	var info := Species.info(species)
 	gait = info["gait"]
-	var tint := _rng.randf_range(-0.04, 0.04)
+	var tint := _rng.randf_range(-0.04, 0.04) + float(genes.get("tint", 0.0))
 	var col: Color = info["body"]
 	col = Color.from_hsv(fposmod(col.h + tint, 1.0), col.s, col.v)
 	var accent: Color = info["accent"]
@@ -61,8 +61,15 @@ func build(species_id: String, seed_value: int) -> void:
 			_build_snootle(col, accent, detail)
 		"moomph":
 			_build_moomph(col, accent, detail)
+		"mossfluff":
+			_build_mossfluff(col, accent, detail)
+		"bloomsnoot":
+			_build_bloomsnoot(col, accent, detail)
+		"flutternoot":
+			_build_flutternoot(col, accent, detail)
 		_:
 			_build_fluffle(col, accent, detail)
+	CreatureLook.apply(self, genes)
 	emote_anchor = _pivot(self, Vector3(0, 1.25, 0))
 	tears = _make_tears()
 	head.add_child(tears)
@@ -225,6 +232,101 @@ func _build_moomph(col: Color, accent: Color, detail: Color) -> void:
 	tail = _pivot(body, Vector3(0, -0.1, -0.48))
 	var tk := MeshKit.new()
 	tk.add_blob(Transform3D(), Vector3(0.08, 0.07, 0.06), col.darkened(0.1), 1, 0.2)
+	_mesh(tail, tk)
+
+
+# --- hybrids (Milestone 004): a parent's body plan, the other parent's features ---
+## Fluffle + Moomph: a round, feathery puff grown over with moss, a flower
+## where the crest feathers were, and stout little moomph feet.
+func _build_mossfluff(col: Color, accent: Color, detail: Color) -> void:
+	_build_fluffle(col, accent, detail)
+	gait = "hop"
+	var moss := FastNoiseLite.new()
+	moss.seed = _rng.randi()
+	moss.frequency = 3.2
+	var k := MeshKit.new()
+	for i in 14:
+		var n := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(0.15, 1.0), _rng.randf_range(-1, 0.4)).normalized()
+		var g := Color(0.48, 0.64, 0.32).lerp(Color(0.7, 0.78, 0.42), moss.get_noise_3dv(n * 3.0) * 0.5 + 0.5)
+		k.add_blob(MeshKit.xf_at(Vector3(n.x * 0.4, n.y * 0.38, n.z * 0.38)), Vector3(0.11, 0.05, 0.11), g, 1, 0.25, i)
+	for i in 4:
+		var a := _rng.randf() * TAU
+		k.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.3, 0.28, sin(a) * 0.28)), Vector3.ONE * 0.035, [Color(1, 0.95, 0.6), Color(1, 1, 1)][i % 2], 0, 0.0)
+	_mesh(body, k)
+	# a moomph flower replaces the feather crest
+	for e in ears:
+		for c in e.get_children():
+			c.queue_free()
+	var fk := MeshKit.new()
+	fk.add_stick(Vector3.ZERO, Vector3(0.0, 0.12, 0), 0.02, 0.016, Color(0.4, 0.62, 0.3), 5)
+	for i in 5:
+		var a := TAU * i / 5.0
+		fk.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.06, 0.14, sin(a) * 0.06), -a, Vector3.ONE, Vector3(0.35, 0, 0)), Vector3(0.06, 0.02, 0.035), Color(0.96, 0.6, 0.8), 1, 0.1)
+	fk.add_blob(MeshKit.xf_at(Vector3(0, 0.15, 0)), Vector3(0.035, 0.025, 0.035), Color(1.0, 0.85, 0.35), 1, 0.1)
+	_mesh(ears[0], fk)
+	var lk := MeshKit.new()
+	lk.add_blob(MeshKit.xf_at(Vector3(0, 0.0, 0.0)), Vector3(0.05, 0.03, 0.05), Color(0.62, 0.8, 0.4), 1, 0.2)
+	_mesh(ears[1], lk)
+	for l in legs:
+		for c in l.get_children():
+			c.queue_free()
+		var sk := MeshKit.new()
+		sk.add_cylinder(MeshKit.xf_at(Vector3(0, -0.16, 0)), 0.07, 0.065, 0.16, 8, detail.darkened(0.15))
+		for t in 3:
+			sk.add_blob(MeshKit.xf_at(Vector3((t - 1) * 0.035, -0.155, 0.065)), Vector3(0.02, 0.016, 0.014), Color(0.92, 0.88, 0.78), 0, 0.0)
+		_mesh(l, sk)
+
+
+## Moomph + Snootle: a long, wiggly snootle body with a mossy back that
+## blooms along the spine, and a flower growing out of its trumpet nose.
+func _build_bloomsnoot(col: Color, accent: Color, detail: Color) -> void:
+	_build_snootle(col, accent, detail)
+	gait = "waddle"
+	var k := MeshKit.new()
+	for i in 6:
+		var z := 0.32 - i * 0.13
+		k.add_blob(MeshKit.xf_at(Vector3(0, 0.2, z)), Vector3(0.16, 0.06, 0.1), Color(0.5, 0.66, 0.34).lerp(Color(0.66, 0.76, 0.4), float(i % 2)), 1, 0.25, i)
+		if i % 2 == 0:
+			for p in 5:
+				var a := TAU * p / 5.0
+				k.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.045, 0.27, z + sin(a) * 0.045), -a), Vector3(0.04, 0.015, 0.025), [Color(0.98, 0.7, 0.82), Color(1, 0.95, 0.7), Color(0.85, 0.75, 1.0)][int(i / 2.0)], 1, 0.0)
+			k.add_blob(MeshKit.xf_at(Vector3(0, 0.28, z)), Vector3.ONE * 0.022, Color(1, 0.85, 0.3), 0, 0.0)
+	_mesh(body, k)
+	var nk := MeshKit.new()
+	for p in 6:
+		var a := TAU * p / 6.0
+		nk.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.13, sin(a) * 0.13, 0.37)), Vector3(0.06, 0.06, 0.02), Color(0.98, 0.62, 0.78), 1, 0.05)
+	_mesh(mouth, nk)
+	for l in legs:
+		var fk := MeshKit.new()
+		fk.add_blob(MeshKit.xf_at(Vector3(0, -0.2, 0.05)), Vector3(0.085, 0.04, 0.09), detail.darkened(0.2), 1, 0.0)
+		_mesh(l, fk)
+
+
+## Fluffle + Snootle: a fluffy round body with big fluttering wings, the
+## snootle's trumpet nose and its curly tail.
+func _build_flutternoot(col: Color, accent: Color, detail: Color) -> void:
+	_build_fluffle(col, accent, detail)
+	gait = "hop"
+	for c in mouth.get_children():
+		c.queue_free()
+	var sk := MeshKit.new()
+	sk.add_lathe(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO), [Vector2(0.06, 0.0), Vector2(0.04, 0.1), Vector2(0.05, 0.17), Vector2(0.1, 0.23), Vector2(0.11, 0.25)], 14, Color(0.45, 0.76, 0.72), Callable(), false, false)
+	sk.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, 0.245)), 0.095, 0.095, 0.01, 14, detail.darkened(0.3))
+	_mesh(mouth, sk)
+	for w in wings:
+		w.scale = Vector3(1.5, 1.6, 1.5)
+		var wk := MeshKit.new()
+		for f in 3:
+			wk.add_blob(MeshKit.xf_at(Vector3(signf(w.position.x) * (0.08 + f * 0.02), -0.1 - f * 0.05, -0.04 - f * 0.03)), Vector3(0.04, 0.08, 0.03), Color(0.45, 0.76, 0.72).lerp(accent, f * 0.3), 1, 0.05)
+		_mesh(w, wk)
+	for c in tail.get_children():
+		c.queue_free()
+	var tk := MeshKit.new()
+	var pts := [Vector3.ZERO, Vector3(0, 0.0, -0.14), Vector3(0.04, 0.08, -0.25), Vector3(0.0, 0.18, -0.3)]
+	for i in pts.size() - 1:
+		tk.add_stick(pts[i], pts[i + 1], 0.06 - i * 0.015, 0.045 - i * 0.014, Color(0.45, 0.76, 0.72), 6)
+	tk.add_blob(MeshKit.xf_at(pts[-1] + Vector3(0, 0.03, 0)), Vector3(0.05, 0.05, 0.05), accent, 1, 0.2)
 	_mesh(tail, tk)
 
 

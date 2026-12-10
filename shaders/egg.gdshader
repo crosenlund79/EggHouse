@@ -11,6 +11,11 @@ uniform vec3 inner_color : source_color = vec3(0.75, 0.45, 0.95);
 uniform float hue_shift = 0.0;      // shell colouring (keeper rank unlock)
 uniform float crack : hint_range(0.0, 1.0) = 0.0;       // hatching nears: cracks spread
 uniform float crack_glow : hint_range(0.0, 1.0) = 0.0;  // hatching: light leaks out
+// Milestone 004 special eggs: glowing markings, a pattern and iridescence
+uniform vec3 special_col : source_color = vec3(1.0, 0.8, 0.4);
+uniform float special_amt : hint_range(0.0, 1.0) = 0.0;
+uniform int special_pattern = 0;   // 1 sun rays, 2 dusk stars, 3 frost veins, 4 constellation, 5 vines, 6 prism swirl
+uniform float iridescence : hint_range(0.0, 1.0) = 0.0;
 varying vec3 lpos;
 varying vec3 wnormal;
 
@@ -67,6 +72,47 @@ void fragment() {
 		crack_line = (1.0 - smoothstep(0.0, 0.03 + crack * 0.025, cc.x)) * reveal;
 	}
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	float smask = 0.0;
+	if (special_amt > 0.001) {
+		float ax = UV.x * 6.2831853;
+		if (special_pattern == 1) {
+			// sunstone: warm rays fanning from the crown
+			smask = smoothstep(0.82, 0.97, abs(sin(ax * 5.0 + UV.y * 2.0))) * smoothstep(0.95, 0.2, UV.y);
+			base = mix(base, base * vec3(1.15, 0.95, 0.7), 0.5);
+		} else if (special_pattern == 2) {
+			// twilight: dusky shell with twinkling stars
+			base = mix(base, vec3(0.32, 0.26, 0.52), smoothstep(0.75, 0.1, UV.y) * 0.75);
+			vec2 cell = floor(UV * vec2(70.0, 46.0));
+			smask = step(0.985, eh_hash(cell)) * (0.6 + 0.4 * sin(TIME * 3.0 + eh_hash(cell + 1.7) * 30.0));
+		} else if (special_pattern == 3) {
+			// frostborn: pale shell veined with crystal lines
+			base = mix(base, vec3(0.86, 0.94, 1.0), 0.55);
+			vec3 cc = crack_cells(UV * 1.3 + vec2(0.0, 0.2));
+			smask = 1.0 - smoothstep(0.0, 0.05, cc.x);
+		} else if (special_pattern == 4) {
+			// celestial: deep blue with a golden band and constellations
+			base = mix(base, vec3(0.16, 0.2, 0.42), 0.7);
+			vec2 cell = floor(UV * vec2(40.0, 26.0));
+			float star = step(0.965, eh_hash(cell));
+			float band = 1.0 - smoothstep(0.0, 0.03, abs(UV.y - 0.52));
+			smask = max(star, band);
+		} else if (special_pattern == 5) {
+			// wildbloom: curling vines with little blossoms
+			float v = sin(ax * 3.0 + UV.y * 14.0 + sin(UV.y * 9.0) * 1.5);
+			smask = 1.0 - smoothstep(0.0, 0.12, abs(v));
+			vec2 cell = floor(UV * vec2(24.0, 16.0));
+			smask = max(smask * 0.7, step(0.93, eh_hash(cell)));
+			base = mix(base, base * vec3(0.9, 1.05, 0.85), 0.4);
+		} else if (special_pattern == 6) {
+			// prismatic: a slow rainbow swirl
+			float sw = fract(UV.y * 2.0 + UV.x + TIME * 0.04);
+			smask = 0.35 + 0.35 * sin(sw * 6.2831853 * 2.0);
+		}
+		base = mix(base, special_col, smask * 0.6 * special_amt);
+		if (iridescence > 0.001) {
+			base = mix(base, hue_rotate(base * 1.1, fres * 0.8 + UV.y * 0.6 + TIME * 0.03), iridescence * 0.7);
+		}
+	}
 	// frost: crystalline patches favouring upward-facing surfaces
 	float crystals = eh_noise(UV * vec2(60.0, 40.0)) * 0.6 + eh_noise(UV * vec2(150.0, 100.0)) * 0.4;
 	float frost_mask = smoothstep(1.0 - frost, 1.0 - frost + 0.25, crystals * 0.7 + (wnormal.y * 0.5 + 0.5) * 0.45);
@@ -84,7 +130,9 @@ void fragment() {
 	float sparkle = step(0.985, eh_hash(floor(UV * vec2(420.0, 260.0)))) * frost_mask;
 	vec3 warm_glow = vec3(1.0, 0.42, 0.12) * warmth * (0.3 + fres * 1.6);
 	vec3 life = inner_color * pulse * (0.12 + fres * 0.6);
-	EMISSION = warm_glow + life + vec3(0.8, 0.9, 1.0) * sparkle * 1.5 + vec3(1.0, 0.82, 0.45) * crack_line * (0.15 + crack_glow * 4.0);
+	float breathe = 0.65 + 0.35 * sin(TIME * 1.7);
+	vec3 special_glow = special_col * smask * special_amt * breathe * 1.4 + special_col * fres * special_amt * 0.35;
+	EMISSION = special_glow + warm_glow + life + vec3(0.8, 0.9, 1.0) * sparkle * 1.5 + vec3(1.0, 0.82, 0.45) * crack_line * (0.15 + crack_glow * 4.0);
 	SSS_STRENGTH = 0.25;
 	RIM = 0.25;
 	RIM_TINT = 0.6;

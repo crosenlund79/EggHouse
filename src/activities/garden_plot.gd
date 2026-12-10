@@ -96,7 +96,7 @@ func _process(delta: float) -> void:
 		if Economy.lvl("watering") >= 2:
 			moisture = minf(1.0, moisture + sim / 240.0)  # rain barrel sprinklers
 		if moisture > 0.0:
-			growth += sim / Balance.PLOT_GROW_SECONDS * (Balance.FERTILIZER_BOOST if fertile else 1.0) * (1.0 + 0.25 * Economy.lvl("garden")) * rain_boost
+			growth += sim / Balance.PLOT_GROW_SECONDS * (Balance.FERTILIZER_BOOST if fertile else 1.0) * (1.0 + 0.25 * Economy.lvl("garden")) * rain_boost * (1.2 if "garden_trowel" in Collection.fitted else 1.0)
 			moisture = maxf(0.0, moisture - sim / Balance.PLOT_DRY_SECONDS)
 		if growth >= 1.0:
 			growth = 1.0

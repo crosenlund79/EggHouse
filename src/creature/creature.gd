@@ -34,6 +34,9 @@ var grounded := true        # false while carried (balloon basket)
 var state := "idle"
 var favourite := "carrot"
 var disliked := "turnip"
+## Inherited looks and leanings (Milestone 004): see CreatureLook and
+## Breeding. Set before setup(); empty for ordinary creatures.
+var genes := {}
 var carrying := {}           # an item held in the mouth (helping or pilfering)
 ## Current weather ("sun", "overcast", "rain", "frost", "fog", "wind"), set
 ## by the weather system; warmth lovers and cool lovers react to it.
@@ -98,12 +101,21 @@ func setup(species: String, nm: String, trait_name: String, seed_value: int, res
 	ap["clean"] = lerpf(1.25, 0.8, mind.facet("tidy"))
 	ap["trust"] = lerpf(0.7, 1.4, mind.facet("cuddly"))
 	needs.appetite = ap
+	if str(genes.get("fav", "")) in Items.VEG_KINDS:
+		favourite = str(genes["fav"])
+		if disliked == favourite:
+			disliked = Items.VEG_KINDS[(Items.VEG_KINDS.find(favourite) + 1) % Items.VEG_KINDS.size()]
+	match str(genes.get("temp", "")):
+		"warm":
+			mind.facets["warmth"] = maxf(float(mind.facets.get("warmth", 0.5)), 0.82)
+		"cool":
+			mind.facets["warmth"] = minf(float(mind.facets.get("warmth", 0.5)), 0.18)
 	collision_layer = 64
 	collision_mask = 0
 	sync_to_physics = false
 	name = "Creature"
 	model = CreatureModel.new()
-	model.build(species, seed_value)
+	model.build(species, seed_value, genes)
 	add_child(model)
 	_shape = CollisionShape3D.new()
 	_shape.shape = _sphere
@@ -180,7 +192,7 @@ func top_position() -> Vector3:
 
 
 func voice(kind: String, volume := 0.0) -> void:
-	var s := resolver.get_audio(species_id + "_" + kind) if resolver else null
+	var s := resolver.get_audio(Species.voice_of(species_id) + "_" + kind) if resolver else null
 	if s == null:
 		return
 	_voice.stream = s
@@ -1321,7 +1333,7 @@ func summary() -> Dictionary:
 		"stage": stage(), "stage_name": stage_name(), "growth": growth,
 		"needs": needs.to_dict(), "manners": mind.manners(), "favourite": favourite,
 		"seed": creature_seed, "height": height(), "age": needs.tracked_time,
-		"quirks": mind.discovered.values(), "events": notable_events(),
+		"quirks": mind.discovered.values(), "events": notable_events(), "genes": genes.duplicate(true),
 	}
 
 
@@ -1415,6 +1427,7 @@ func save_state() -> Dictionary:
 		"species": species_id, "name": creature_name, "trait": mind.trait_name, "seed": creature_seed,
 		"growth": growth, "needs": needs.to_save(), "skills": mind.skills.duplicate(), "stats": stats.duplicate(),
 		"favourite": favourite, "pos": global_position, "disc": mind.discovered.duplicate(), "carry": carrying.duplicate(true),
+		"genes": genes.duplicate(true),
 	}
 
 

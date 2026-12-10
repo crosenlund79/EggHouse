@@ -26,6 +26,10 @@ var _smooth_speed := -1.0
 ## Time-weighted sums for the upbringing score.
 var care_time := 0.0
 var care_sum := 0.0
+## Special eggs (Milestone 004) like it warmer (+) or cooler (-) than usual,
+## and some are a little fussier about comfort. Set from the egg's kind.
+var shift := 0.0
+var comfort_mul := 1.0
 
 
 static func temperature_factor(t: float) -> float:
@@ -42,19 +46,19 @@ static func temperature_factor(t: float) -> float:
 func step(delta: float, temperature: float, ctx: Dictionary = {}) -> void:
 	if delta <= 0.0 or is_complete():
 		return
-	nutrition = maxf(0.0, nutrition - delta / Balance.EGG_NUTRITION_SECONDS)
+	nutrition = maxf(0.0, nutrition - delta / Balance.EGG_NUTRITION_SECONDS * (0.8 if "amber_lamp" in Collection.fitted else 1.0))
 	var target := 0.4
 	if ctx.get("in_nest", false):
-		target += 0.4
+		target += 0.4 + (0.1 if "nest_crystal" in Collection.fitted else 0.0)
 	if ctx.get("attention", false):
 		target += 0.15
 	if ctx.get("wet", false) and temperature < 15.0:
 		target -= 0.2
 	target = clampf(target, 0.0, 1.0)
 	comfort += (target - comfort) * (1.0 - exp(-delta / Balance.EGG_COMFORT_TAU))
-	temp_factor = temperature_factor(temperature)
+	temp_factor = temperature_factor(temperature - shift)
 	var nutrition_factor := lerpf(Balance.EGG_NUTRITION_MIN_FACTOR, 1.0, smoothstep(0.0, 0.35, nutrition))
-	var comfort_factor := 0.6 + 0.4 * comfort
+	var comfort_factor := lerpf(0.6, 1.0, pow(comfort, comfort_mul))
 	var quality := (temp_factor + smoothstep(0.0, 0.35, nutrition) + comfort) / 3.0
 	care += (quality - care) * (1.0 - exp(-delta / Balance.EGG_CARE_TAU))
 	care_time += delta
@@ -103,7 +107,8 @@ func average_care() -> float:
 
 
 ## Short reason for slow development, for the interface ("" if fine).
-func limiting_reason(temperature: float) -> String:
+func limiting_reason(temp: float) -> String:
+	var temperature := temp - shift
 	if temperature <= Balance.EGG_STALL_COLD:
 		return "too cold to grow"
 	if temperature >= Balance.EGG_STALL_HOT:

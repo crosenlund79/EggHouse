@@ -15,11 +15,19 @@ func register(geom: GeometryInstance3D, center: Vector3, radius: float, max_fade
 	_entries.append({"g": geom, "c": center, "r": radius, "f": 0.0, "max": max_fade})
 
 
+## Forgets scenery that no longer exists (an expedition destination).
+func prune() -> void:
+	_entries = _entries.filter(func(e: Dictionary) -> bool:
+		return is_instance_valid(e["g"]) and not (e["g"] as Node).is_queued_for_deletion())
+
+
 func _process(delta: float) -> void:
 	if not camera:
 		return
 	var cam := camera.global_position
 	for e in _entries:
+		if not is_instance_valid(e["g"]):
+			continue
 		var target := 0.0
 		for n in focus_nodes:
 			if not is_instance_valid(n):

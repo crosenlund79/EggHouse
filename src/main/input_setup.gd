@@ -32,6 +32,10 @@ const BINDINGS := {
 	"dev_panel": [KEY_F3],
 	"speed_down": [KEY_F5],
 	"speed_up": [KEY_F6],
+	# Milestone 004: expeditions
+	"expo_bag": [KEY_B],
+	"expo_map": [KEY_M],
+	"expo_home": [KEY_G],
 }
 
 
