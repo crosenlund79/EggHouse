@@ -48,21 +48,31 @@ const SLOT_COLOURS := [
 
 var overalls := OVERALLS
 var band := BAND
+## Look overrides (villagers reuse the gardener body with their own colours).
+var skin := SKIN
+var cheek := CHEEK
+var hair := HAIR
+var shirt := SHIRT
+var boots := BOOTS
+var hat_col := HAT
+var hat_style := "straw"
 
 
-func build(slot := 0) -> void:
+func build(slot := 0, look := {}) -> void:
 	name = "Model"
 	var cols: Array = SLOT_COLOURS[clampi(slot, 0, SLOT_COLOURS.size() - 1)]
 	overalls = cols[0]
 	band = cols[1]
+	for k: String in look:
+		set(k, look[k])
 	var mat := Materials.world()
 	hips = _pivot(self, "Hips", Vector3(0, 0.42, 0))
 	torso = _pivot(hips, "Torso", Vector3.ZERO)
 	# torso: overalls bottom, shirt top, bib and straps
 	var tk := MeshKit.new()
 	tk.jitter = 0.02
-	tk.add_lathe(Transform3D(), [Vector2(0.17, -0.06), Vector2(0.21, 0.04), Vector2(0.22, 0.16), Vector2(0.2, 0.3), Vector2(0.17, 0.38), Vector2(0.1, 0.44), Vector2(0.0, 0.45)], 16, SHIRT, func(t: float, y: float, a: float) -> Color:
-		return overalls if y < 0.17 else SHIRT, true, false)
+	tk.add_lathe(Transform3D(), [Vector2(0.17, -0.06), Vector2(0.21, 0.04), Vector2(0.22, 0.16), Vector2(0.2, 0.3), Vector2(0.17, 0.38), Vector2(0.1, 0.44), Vector2(0.0, 0.45)], 16, shirt, func(t: float, y: float, a: float) -> Color:
+		return overalls if y < 0.17 else shirt, true, false)
 	tk.add_box(MeshKit.xf_at(Vector3(0, 0.24, 0.165), 0.0, Vector3.ONE, Vector3(-0.12, 0, 0)), Vector3(0.22, 0.18, 0.05), overalls, 0.03)
 	for sx in [-1.0, 1.0]:
 		tk.add_box(MeshKit.xf_at(Vector3(sx * 0.1, 0.3, 0.0), 0.0, Vector3.ONE, Vector3(0, 0, sx * 0.08)), Vector3(0.05, 0.2, 0.38), overalls, 0.02)
@@ -76,11 +86,11 @@ func build(slot := 0) -> void:
 	head = _pivot(torso, "Head", Vector3(0, 0.47, 0.0))
 	var hk := MeshKit.new()
 	hk.jitter = 0.015
-	hk.add_blob(MeshKit.xf_at(Vector3(0, 0.2, 0)), Vector3(0.235, 0.22, 0.225), SKIN, 2, 0.02, 1)
-	hk.add_blob(MeshKit.xf_at(Vector3(0, 0.17, 0.215)), Vector3(0.035, 0.03, 0.03), SKIN.darkened(0.05), 1, 0.0)
+	hk.add_blob(MeshKit.xf_at(Vector3(0, 0.2, 0)), Vector3(0.235, 0.22, 0.225), skin, 2, 0.02, 1)
+	hk.add_blob(MeshKit.xf_at(Vector3(0, 0.17, 0.215)), Vector3(0.035, 0.03, 0.03), skin.darkened(0.05), 1, 0.0)
 	for sx in [-1.0, 1.0]:
-		hk.add_blob(MeshKit.xf_at(Vector3(sx * 0.13, 0.13, 0.17)), Vector3(0.05, 0.03, 0.02), CHEEK, 1, 0.0)
-		hk.add_blob(MeshKit.xf_at(Vector3(sx * 0.225, 0.19, 0.0)), Vector3(0.035, 0.05, 0.035), SKIN, 1, 0.0)
+		hk.add_blob(MeshKit.xf_at(Vector3(sx * 0.13, 0.13, 0.17)), Vector3(0.05, 0.03, 0.02), cheek, 1, 0.0)
+		hk.add_blob(MeshKit.xf_at(Vector3(sx * 0.225, 0.19, 0.0)), Vector3(0.035, 0.05, 0.035), skin, 1, 0.0)
 	# smile
 	for i in 5:
 		var a := lerpf(-0.6, 0.6, i / 4.0)
@@ -88,16 +98,25 @@ func build(slot := 0) -> void:
 	# hair poking from under the hat
 	for i in 9:
 		var a := lerpf(-2.4, 2.4, i / 8.0) + PI * 0.5
-		hk.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.2, 0.3, -sin(a) * 0.19), -a), Vector3(0.07, 0.06, 0.05), HAIR, 1, 0.2, i)
-	hk.add_blob(MeshKit.xf_at(Vector3(0, 0.28, -0.12)), Vector3(0.2, 0.14, 0.13), HAIR, 1, 0.15, 3)
+		hk.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.2, 0.3, -sin(a) * 0.19), -a), Vector3(0.07, 0.06, 0.05), hair, 1, 0.2, i)
+	hk.add_blob(MeshKit.xf_at(Vector3(0, 0.28, -0.12)), Vector3(0.2, 0.14, 0.13), hair, 1, 0.15, 3)
 	# straw hat
 	var hat_xf := Transform3D(Basis(Vector3.RIGHT, -0.12), Vector3(0, 0.33, -0.01))
-	hk.add_lathe(hat_xf, [Vector2(0.4, -0.01), Vector2(0.4, 0.015), Vector2(0.3, 0.035), Vector2(0.2, 0.05), Vector2(0.19, 0.16), Vector2(0.16, 0.19), Vector2(0.0, 0.2)], 20, HAT, func(t: float, y: float, a: float) -> Color:
-		return HAT.darkened(0.06 * (0.5 + 0.5 * sin(a * 18.0))), true, false)
+	if hat_style == "straw":
+		_straw_hat(hk, hat_xf)
+	_mesh(head, hk, mat)
+	_finish_build(mat)
+
+
+func _straw_hat(hk: MeshKit, hat_xf: Transform3D) -> void:
+	hk.add_lathe(hat_xf, [Vector2(0.4, -0.01), Vector2(0.4, 0.015), Vector2(0.3, 0.035), Vector2(0.2, 0.05), Vector2(0.19, 0.16), Vector2(0.16, 0.19), Vector2(0.0, 0.2)], 20, hat_col, func(t: float, y: float, a: float) -> Color:
+		return hat_col.darkened(0.06 * (0.5 + 0.5 * sin(a * 18.0))), true, false)
 	hk.add_lathe(hat_xf * Transform3D(Basis(), Vector3(0, 0.05, 0)), [Vector2(0.197, 0), Vector2(0.192, 0.05)], 20, band, Callable(), false, false)
 	hk.add_blob(hat_xf * MeshKit.xf_at(Vector3(0.17, 0.09, 0.08)), Vector3(0.04, 0.04, 0.04), Color(0.98, 0.95, 0.9), 1, 0.2)
 	hk.add_blob(hat_xf * MeshKit.xf_at(Vector3(0.18, 0.09, 0.1)), Vector3(0.015, 0.015, 0.015), Color(0.98, 0.8, 0.25), 0, 0.0)
-	_mesh(head, hk, mat)
+
+
+func _finish_build(mat: Material) -> void:
 	for sx in [-1.0, 1.0]:
 		var eye := _pivot(head, "Eye", Vector3(sx * 0.08, 0.21, 0.2))
 		var ek := MeshKit.new()
@@ -141,10 +160,10 @@ func _arm(parent: Node3D, side: float, mat: Material) -> Node3D:
 	var shoulder := _pivot(parent, "ArmL" if side < 0 else "ArmR", Vector3(side * 0.21, 0.34, 0.0))
 	var k := MeshKit.new()
 	k.jitter = 0.015
-	k.add_blob(MeshKit.xf_at(Vector3(side * 0.02, -0.02, 0)), Vector3(0.075, 0.075, 0.075), SHIRT, 1, 0.05)
-	k.add_lathe(Transform3D(Basis(Vector3.FORWARD, PI - side * 0.12), Vector3(side * 0.02, 0.0, 0)), [Vector2(0.06, 0), Vector2(0.062, 0.1), Vector2(0.05, 0.13), Vector2(0.045, 0.25)], 10, SHIRT, func(t: float, y: float, a: float) -> Color:
-		return SHIRT if y < 0.13 else SKIN, false, false)
-	k.add_blob(MeshKit.xf_at(Vector3(side * 0.05, -0.29, 0.0)), Vector3(0.055, 0.06, 0.05), SKIN, 1, 0.05)
+	k.add_blob(MeshKit.xf_at(Vector3(side * 0.02, -0.02, 0)), Vector3(0.075, 0.075, 0.075), shirt, 1, 0.05)
+	k.add_lathe(Transform3D(Basis(Vector3.FORWARD, PI - side * 0.12), Vector3(side * 0.02, 0.0, 0)), [Vector2(0.06, 0), Vector2(0.062, 0.1), Vector2(0.05, 0.13), Vector2(0.045, 0.25)], 10, shirt, func(t: float, y: float, a: float) -> Color:
+		return shirt if y < 0.13 else skin, false, false)
+	k.add_blob(MeshKit.xf_at(Vector3(side * 0.05, -0.29, 0.0)), Vector3(0.055, 0.06, 0.05), skin, 1, 0.05)
 	_mesh(shoulder, k, mat)
 	return shoulder
 
@@ -154,8 +173,8 @@ func _leg(parent: Node3D, side: float, mat: Material) -> Node3D:
 	var k := MeshKit.new()
 	k.jitter = 0.015
 	k.add_lathe(Transform3D(Basis(Vector3.FORWARD, PI), Vector3(0, 0.02, 0)), [Vector2(0.085, 0), Vector2(0.08, 0.2), Vector2(0.075, 0.3)], 10, overalls, Callable(), true, false)
-	k.add_lathe(MeshKit.xf_at(Vector3(0, -0.42, 0.03)), [Vector2(0.075, 0), Vector2(0.085, 0.03), Vector2(0.085, 0.08), Vector2(0.07, 0.14)], 10, BOOTS, Callable(), true, false)
-	k.add_blob(MeshKit.xf_at(Vector3(0, -0.38, 0.08)), Vector3(0.075, 0.045, 0.08), BOOTS, 1, 0.0, 0, 0.0, 0.5)
+	k.add_lathe(MeshKit.xf_at(Vector3(0, -0.42, 0.03)), [Vector2(0.075, 0), Vector2(0.085, 0.03), Vector2(0.085, 0.08), Vector2(0.07, 0.14)], 10, boots, Callable(), true, false)
+	k.add_blob(MeshKit.xf_at(Vector3(0, -0.38, 0.08)), Vector3(0.075, 0.045, 0.08), boots, 1, 0.0, 0, 0.0, 0.5)
 	k.add_torus(MeshKit.xf_at(Vector3(0, -0.27, 0.01)), 0.08, 0.018, overalls.lightened(0.15), 10, 4)
 	_mesh(hip, k, mat)
 	return hip

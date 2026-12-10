@@ -110,10 +110,14 @@ func _grounded() -> bool:
 
 
 static func is_fall_position(p: Vector3) -> bool:
+	if DestTerrain.current:
+		return DestTerrain.current.is_fall_position(p)
 	return p.y < FALL_Y and L.inside_margin(p.x, p.z) < 0.8
 
 
 static func is_safe_ground(p: Vector3) -> bool:
+	if DestTerrain.current:
+		return DestTerrain.current.is_safe_ground(p)
 	if L.inside_margin(p.x, p.z) < 1.6 or p.y < -0.3:
 		return false
 	return not L.ICE_POOL_RECT.grow(0.4).has_point(Vector2(p.x, p.z))
@@ -121,6 +125,8 @@ static func is_safe_ground(p: Vector3) -> bool:
 
 ## Nearest point on a path to `near`, nudged clear of the bodies in `avoid`.
 static func safe_spot(near: Vector3, avoid_bodies: Array = []) -> Vector3:
+	if DestTerrain.current:
+		return DestTerrain.current.safe_spot(near, avoid_bodies)
 	var best := Vector3(L.PLAZA.x, 0, L.PLAZA.z)
 	var best_d := INF
 	for ps in L.path_samples():

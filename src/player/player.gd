@@ -253,7 +253,7 @@ func _process(delta: float) -> void:
 		model.look_at_point(egg.global_position, near)
 	var footfall := model.animate(delta, speed, is_pushing, is_listening, not held.is_empty())
 	if footfall and (is_on_floor() or (puppet and _net_floor)):
-		var on_path := L.path_distance(global_position.x, global_position.z) < 0.0
+		var on_path := (DestTerrain.current.path_distance(global_position.x, global_position.z) if DestTerrain.current else L.path_distance(global_position.x, global_position.z)) < 0.0
 		footstep.emit(on_path)
 		if resolver:
 			var s := resolver.get_audio("footstep_path" if on_path else "footstep_grass")

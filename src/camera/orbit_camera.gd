@@ -15,6 +15,10 @@ const MAX_PITCH := deg_to_rad(72.0)
 var camera: Camera3D
 var follow: Node3D
 var secondary: Node3D  # the egg; kept in frame when close
+## Where the camera may wander and what it looks at when zoomed far out
+## (the homestead by default; an expedition island while travelling).
+var bounds := Vector2(L.ISLAND_A - 3.0, L.ISLAND_B - 3.0)
+var overview := Vector3(0, -0.5, 0.5)
 var yaw := deg_to_rad(-20.0)
 var pitch := deg_to_rad(42.0)
 var distance := 14.0
@@ -82,10 +86,9 @@ func _desired_target() -> Vector3:
 	t.y = maxf(t.y, 0.0) + 0.6
 	# zoomed far out: drift toward the island centre to show it all
 	var far := clampf((distance - 16.0) / (MAX_DIST - 20.0), 0.0, 1.0)
-	t = t.lerp(Vector3(0, -0.5, 0.5), far)
+	t = t.lerp(overview, far)
 	var flat := Vector2(t.x, t.z)
-	var lim := Vector2(L.ISLAND_A - 3.0, L.ISLAND_B - 3.0)
-	flat = flat.clamp(-lim, lim)
+	flat = flat.clamp(-bounds, bounds)
 	return Vector3(flat.x, t.y, flat.y)
 
 
