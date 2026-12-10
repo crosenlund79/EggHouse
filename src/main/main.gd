@@ -586,10 +586,15 @@ const WEATHER_ICONS := {"sun": "☀", "overcast": "☁", "rain": "☂", "frost":
 
 func _on_weather_changed(kind: String) -> void:
 	apply_world_effects()
-	hud.set_status_line("weather", "%s %s" % [WEATHER_ICONS.get(kind, ""), weather.label()], Color(0.3, 0.36, 0.45), Color(0.93, 0.96, 1.0, 0.8))
+	show_weather_pill()
 	if Engine.get_process_frames() > 30:
 		hud.toast(WEATHER_LINES.get(kind, ""), 3.5)  # each gardener's own screen
 	_mark_dirty()
+
+
+func show_weather_pill() -> void:
+	var kind := weather.model.kind
+	hud.set_status_line("weather", "%s %s" % [WEATHER_ICONS.get(kind, ""), weather.label()], Color(0.3, 0.36, 0.45), Color(0.93, 0.96, 1.0, 0.8))
 
 
 ## Upgrade (and weather) effects on the care stations' temperatures.

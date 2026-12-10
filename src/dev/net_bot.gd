@@ -139,6 +139,7 @@ func _host() -> void:
 	var falls_before: int = main.life.upbringing.falls.size()
 	var fell := await _wait_for(func() -> bool: return main.life.upbringing.falls.size() > falls_before, 40.0)
 	_check("guest's fall recorded as a shared penalty", fell)
+	await _host_expedition(rp)
 	var cyc: int = main.life.cycle
 	var crea: Creature = main.life.creature
 	var left := await _wait_for(func() -> bool: return main.net.remote_player() == null, 40.0)
@@ -148,6 +149,67 @@ func _host() -> void:
 	var back := await _wait_for(func() -> bool: return main.net.remote_player() != null, 60.0)
 	_check("guest reconnected", back)
 	await _wait_for(func() -> bool: return main.net.remote_player() == null, 40.0)
+
+
+## Milestone 004: the guest starts a trip, both arrive, the guest's find
+## lands in the shared bag, the guest flies everyone home.
+func _host_expedition(rp: Player) -> void:
+	main.life.dev_skip_to_full_growth()
+	var expo: Expedition = main.expo
+	var went := await _wait_for(func() -> bool: return expo.dest == "woods" and expo.world != null, 40.0)
+	_check("guest started a shared expedition", went)
+	if not went:
+		return
+	_check("homestead paused on the host", not main.diorama.visible)
+	var bag0 := expo.collection.bag_size()
+	var arrived := await _wait_for(func() -> bool: return is_instance_valid(rp) and rp.global_position.distance_to(expo.world.landing) < 8.0, 10.0)
+	_check("both gardeners arrived together", arrived)
+	var searched := await _wait_for(func() -> bool: return expo.collection.bag_size() > bag0, 30.0)
+	_check("guest's discovery went into the shared bag", searched)
+	var home := await _wait_for(func() -> bool: return expo.dest == "", 30.0)
+	_check("guest flew everyone home", home)
+	await _wait(1.0)
+	_check("homestead resumed for the host", main.diorama.visible and main.life.creature != null)
+
+
+func _guest_expedition() -> void:
+	var expo: Expedition = main.expo
+	await _wait_for(func() -> bool: return main.life.creature != null and main.life.creature.stage() >= 2, 10.0)
+	await _wait(1.0)
+	expo.begin_travel("woods", true)
+	var arrived := await _wait_for(func() -> bool: return expo.dest == "woods" and expo.world != null, 20.0)
+	_check("guest arrived in the woods with the host", arrived)
+	if not arrived:
+		return
+	await _wait(1.5)
+	_check("discovery spots and villagers mirrored", expo.spots.size() > 0 and expo.npcs.size() > 0, "%d spots, %d villagers" % [expo.spots.size(), expo.npcs.size()])
+	_check("wild animals mirrored as puppets", expo.wilds.size() > 0 and expo.wilds.all(func(w: WildCreature) -> bool: return w.puppet))
+	_check("our creature came along", expo.companion != null)
+	_check("only the destination is loaded", not main.diorama.visible)
+	var spot: DiscoverySpot = null
+	for sp: DiscoverySpot in expo.spots:
+		if not sp.found:
+			spot = sp
+			break
+	if spot:
+		var p: Player = main.player
+		var at := spot.global_position + Vector3(0.6, 0, 0.3)
+		p.global_position = expo.world.ground(at.x, at.z) + Vector3(0, 0.1, 0)
+		p.velocity = Vector3.ZERO
+		await _wait(0.8)
+		var it: Interactable = null
+		for ch in spot.get_children():
+			if ch is Interactable:
+				it = ch
+		var bag0 := expo.collection.bag_size()
+		NetSync.request("interact", [NetSync.id_of(it)])
+		var got := await _wait_for(func() -> bool: return expo.collection.bag_size() > bag0, 6.0)
+		_check("our find shows up in the shared bag", got)
+		_check("the spot is searched for both of us", spot.found)
+	await _wait(1.0)
+	expo.begin_return()
+	var home := await _wait_for(func() -> bool: return expo.dest == "", 15.0)
+	_check("back home together", home and main.diorama.visible)
 
 
 # --- guest ----------------------------------------------------------------------
@@ -213,6 +275,7 @@ func _guest(full: bool) -> void:
 	var fell := await _wait_for(func() -> bool: return p.recovery.is_busy(), 5.0)
 	var back := await _wait_for(func() -> bool: return not p.recovery.is_busy(), 25.0)
 	_check("guest fell and parachuted back", fell and back)
+	await _guest_expedition()
 	await _wait(1.5)
 	main.net.session.stop()
 	await _wait(0.5)

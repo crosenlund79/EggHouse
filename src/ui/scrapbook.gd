@@ -599,9 +599,7 @@ func _render_encounters() -> void:
 			_text(_left, "Old friends met again", 16, INK)
 			for nm: String in reunions:
 				_text(_left, "♥ %s  (%d time%s)" % [nm, int(reunions[nm]), "" if int(reunions[nm]) == 1 else "s"], 14, INK)
-		var friends := 0
-		for k in (collection.befriended if collection else {}):
-			friends += 1 if float(collection.befriended[k]) > 0.0 else 0
+		var friends := Quests.befriended_total(collection, "") if collection else 0
 		_text(_left, "Wild friendships: %d" % friends, 14, INK)
 		var met: Dictionary = collection.met if collection else {}
 		_text(_left, "Villagers and travellers we know", 16, INK)

@@ -128,6 +128,8 @@ func _run() -> void:
 	main.set_process(false)
 	var life: LifeCycle = main.life
 	await _wait(1.5)
+	if shots_dir != "" and main.hud._help.visible:
+		main.hud.toggle_help()  # cleaner screenshots
 	_check("woods open, hollow still a mystery", _col().is_unlocked("woods") and not _col().is_unlocked("hollow"))
 	life.dev_complete_incubation()
 	await _until(func() -> bool: return life.phase == "creature" and life.creature != null, 40.0)
@@ -193,7 +195,7 @@ func _trip(d: String, bring: bool) -> void:
 	await _wait(2.5)
 	await _shot("dest_%s.png" % d)
 	var w := expo.world
-	await _view(w.landing + Vector3(0, 0, -7.0), 30.0, -18.0, 52.0)
+	await _view(Vector3(0, 0, -2.5), 27.0, -18.0, 56.0)
 	await _shot("dest_%s_wide.png" % d)
 	_follow_player()
 	# the locals
@@ -262,7 +264,7 @@ func _breed() -> void:
 	expo.dev_trigger_breeding()
 	await _wait(3.2)
 	if expo.companion:
-		await _view(expo.companion.global_position, 7.0, 10.0, 30.0)
+		await _view(expo.companion.global_position + Vector3(0, 0.6, 0), 8.5, 35.0, 52.0)
 		await _shot("breeding_encounter.png")
 		_follow_player()
 	await _until(func() -> bool: return _col().bag_eggs.size() > eggs, 12.0)
@@ -284,7 +286,7 @@ func _reunion() -> void:
 		return
 	await _use(old, "hello")
 	_check("the reunion is recorded", int(_col().reunions.get("Bramblewick", 0)) == 1)
-	await _view(old.global_position, 6.0, 0.0, 26.0)
+	await _view(old.global_position + Vector3(0, 1.2, 0), 8.0, 30.0, 32.0)
 	await _shot("reunion.png")
 	_follow_player()
 

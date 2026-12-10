@@ -16,8 +16,8 @@ signal shelf_requested(by: Node)
 const L := preload("res://src/world/layout.gd")
 const STATION := Vector3(1.6, 0.0, -6.4)
 const SHELF := Vector3(-7.6, 0.0, 0.1)
-const CABINET := Vector3(-9.9, 0.0, 0.5)
-const BED := Vector3(-5.4, 0.0, 5.6)
+const CABINET := Vector3(-9.9, 0.0, -0.7)
+const BED := Vector3(-4.0, 0.0, 6.3)
 const DECOR_SPOTS := [
 	Vector3(-2.9, 0, 2.2), Vector3(3.0, 0, 3.8), Vector3(-6.6, 0, -1.4), Vector3(5.6, 0, -1.2),
 	Vector3(-1.6, 0, 6.4), Vector3(6.8, 0, 3.2), Vector3(-3.4, 0, -5.6), Vector3(4.8, 0, -4.6),

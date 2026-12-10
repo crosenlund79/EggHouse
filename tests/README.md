@@ -41,6 +41,14 @@ godot --headless --path . --script res://tests/run_tests.gd
   - Personality: facets seeded per creature and independent of species; clever creatures learn faster.
   - Discoveries happen once; pranks need the right situation; the sleeping upgrade speeds rest.
 
+- `tests/unit/test_expedition.gd` (M004):
+  - Loot tables and rolls: deterministic, from the right pool; luck favours rarer finds.
+  - The shared bag unpacks with no loss or duplication; the collection survives a save round trip.
+  - Every errand can be completed and its rewards are valid; every place can be unlocked; the accept → progress → hand-in flow.
+  - Special eggs: distinct patterns; they never name their creature; incubation shifts (frostborn likes it cool).
+  - Crossbreeding: the three hybrids, refusals (too young, too shy, unhappy) with reasons, controlled inheritance with occasional variations.
+  - Destination data and walkable, bounded terrain.
+
 **Integration tests:**
 - `tests/integration/test_egg_care.gd`: zone → temperature contract, egg warming inside a zone, gardener pushing the egg.
 - `tests/integration/test_care_loop.gd` (M002):
@@ -94,7 +102,30 @@ When that guest exits:
 godot --headless --path . -- --join=127.0.0.1 --netbot=guest2
 ```
 
-**Save bot (M003).** Two runs. The first changes acorns, upgrades, garden and pantry, raises a creature part-way, saves and quits. The second checks everything came back. It uses its own save, never yours.
+**LAN co-op expedition (M004, part of the same LAN bots).**
+- The guest starts a trip to the Whispering Woods.
+- Both gardeners arrive, and the host's homestead pauses.
+- Spots, villagers, puppet wildlife and the companion are mirrored to the guest.
+- The guest's search lands in the shared bag, and the spot is searched for both.
+- The guest flies everyone home, and the homestead resumes.
+
+**Expedition bot (M004).** Exits 0 when every check passes. Takes about 3 minutes headless.
+1. Raises a creature to adulthood and flies to all four places (bringing it to the woods and caverns).
+2. In each place: talks to every villager (errands are offered) and searches every spot (finds land in the bag). Checks the wildlife wanders and that greeting builds trust.
+3. Starts a family with a wild moomph, which gives a family egg holding a hybrid, and records breeding notes.
+4. Meets a released creature again in the hollow; the reunion is recorded.
+5. Flies home after each trip. Checks the bag is unpacked, the eggs are on the shelf, the homestead resumed and no destination is left loaded.
+6. Wakes the family egg from the shelf and hatches it: the hybrid inherits genes.
+7. Swaps all six special eggs through the shelf, with no loss and no duplicates.
+8. Opens the scrapbook sections, the map, the bag and the shelf.
+
+```bash
+godot --headless --path . -- --expobot
+```
+
+Add `=/absolute/dir` (`--expobot=/absolute/dir`) to also save screenshots of every place, find, villager, animal, egg, hybrid and panel. That needs a GPU or Vulkan.
+
+**Save bot (M003, extended in M004).** Two runs. The first changes acorns, upgrades, garden and pantry, raises a creature part-way, and sets up expedition finds, errands, breeding notes, reunions and a shelf egg. Then it flies off, adds finds and an egg to the bag, saves mid-trip and quits. The second checks everything came back, and that the interrupted trip ended safely at home with the bag unpacked. It uses its own save, never yours.
 
 ```bash
 godot --headless --path . -- --savetest=write
@@ -215,3 +246,58 @@ Use `EggHouse (Playtest).bat` (F5/F6 speed, F3 panel) to reach late stages quick
     - The badge is visible to both LAN players; the guest can't change the speed.
 13. **Low graphics:** `EggHouse (Low).bat`. Weather, upgrades, scrapbook portraits and LAN all work.
 14. **Keyboard only:** every new interaction (board, cart, lectern with renaming, pantry) without a mouse.
+
+### Prioritised manual playtest checklist (Milestone 004)
+
+"Come over here! Look what I've found!" Play at least one trip together on two real computers.
+
+1. **Co-op trip on two real computers:**
+   - Host and guest fly together from the station or map, and both land at the pad.
+   - Explore independently, each with their own camera. Every find, errand and egg shows in the shared bag (B) on both screens.
+   - The "Come over here!" message reaches the other player.
+   - Either player can fly everyone home (balloon, or G G).
+   - Disconnect mid-trip: the host carries on; the rejoining guest lands at home or in the same place.
+2. **Easy return, no stranding:**
+   - Fall off an edge: no penalty, parachute back.
+   - Quit mid-trip and restart: you're home and the bag is unpacked.
+   - At home, nothing moved on while you were away.
+3. **Discoveries:**
+   - Are glints visible but not obvious? Is searching satisfying?
+   - Do rare finds feel special (beacon, fanfare)?
+   - On repeat visits, are there new finds, while handcrafted ones stay found?
+4. **Villagers and errands:**
+   - Is the dialogue short and funny? Are errands clear (B shows progress)?
+   - Do rewards feel worth it? Does unlocking the hollow and caverns feel like a discovery?
+   - Mabel's trade: one per visit.
+5. **Wildlife:**
+   - Shy animals flee if you rush them, and warm up if you stand quietly, greet them or offer a snack.
+   - Befriended ones follow you and can be petted. Does it feel gentle, never like hunting?
+6. **Special eggs:**
+   - Find a glowing nest. Do the six kinds look distinct in High and Low (glow, pattern, sparkles, hum, twirl)?
+   - Do their incubation needs make sense from the shelf's care hint (frostborn cool, sunstone warm, twilight nest and company)?
+   - Does nothing give away the creature?
+7. **Egg shelf:**
+   - Wake an egg; the current one takes its place and keeps its progress.
+   - Refused while a creature is in care. Nothing is lost or duplicated (count before and after).
+8. **Crossbreeding:**
+   - Bring a happy adult creature. Befriend a compatible wild creature and introduce them (E).
+   - Is the encounter sweet? Is each refusal reason clear and kind?
+   - Hatch the family egg. Is the hybrid a surprise, with inherited details (pattern, glow, horns)? Also try the dev panel's hybrid picker.
+9. **Reunions:** after releasing a creature, do several trips (or F3 → Force a reunion).
+   - Is the name label shown? Does it "remember you"?
+   - Is it touching? Is it recorded in the scrapbook?
+10. **Homestead integration:**
+    - Plant found seeds in the curiosity bed and feed the crops.
+    - Fit an improvement at the cabinet; play with a toy; share a treat.
+    - Does decor appear around the homestead? Does nothing block paths or the camera?
+11. **Scrapbook sections:** Breeds, Special eggs, Places, Treasures, Encounters.
+    - Are hints for unknown entries intriguing but not spoilers? Are tabs usable with Up/Down?
+12. **Audio:**
+    - Ambience per place; wildlife voices; rare-find, errand, reunion and breeding jingles; egg hum.
+    - Is it gentle? Is nothing too loud or repetitive?
+13. **Low graphics and performance:**
+    - Every place in `EggHouse (Low).bat`: frame rate, readability of glints and glowing eggs.
+    - Travel loading time on a real Windows PC.
+14. **Keyboard only:**
+    - Map (arrow keys, Enter, C to bring the creature), bag (B), fly home (G G).
+    - Shelf panel, scrapbook tabs (Up/Down), villagers, animals.

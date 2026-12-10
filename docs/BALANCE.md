@@ -1,4 +1,4 @@
-# Design decisions and provisional balancing (Milestones 002 and 003)
+# Design decisions and provisional balancing (Milestones 002, 003 and 004)
 
 Every number below is a **first guess**, chosen so one full egg-to-farewell cycle lasts roughly **35–50 minutes** of attentive play. All tunables live in one file, `src/config/balance.gd` (`Balance`). Change them there; the tests read the same constants.
 
@@ -342,3 +342,148 @@ Ten facets per creature, rolled from its seed and independent of species. Some l
 - **Speeds:** `Balance.time_scale` ∈ {1, 2, 5, 10, 20}. It scales only simulation deltas (`Balance.scaled`).
 - **Not scaled:** creature decisions, walking, physics, animation and the camera run in real time, so nothing bursts or skips. Timers are counted down by scaled time, never skipped.
 - **Access:** dev mode only (`--dev`); the host's speed applies to both LAN players.
+
+---
+
+# Milestone 004 — Beyond the Garden
+
+All values are provisional; most live as constants at the top of the named script.
+
+## Travel and the paused homestead (`src/expedition/expedition.gd`)
+- Travel starts at the **balloon station** by the greenhouse, or by pressing **M** (map). Both gardeners fly together. The trip begins after a 0.9 s "Off to …" curtain.
+- Fly home with the balloon at the landing pad, or by pressing **G** twice within 4 s. Nobody can be stranded: G works anywhere, and falling off a destination edge parachutes you back with no penalty.
+- **While away:** the homestead is hidden and its processing, physics and audio are disabled, so nothing ticks, needs don't drop and the egg doesn't cool. No unloaded area is ever simulated. Only one destination is loaded at a time; it is freed on return.
+- **Bringing the creature:** only adults (stage ≥ 2) can come. They travel as a "companion" double, while the real creature waits, paused, at home. Afterwards the creature gets happiness +0.15 and trust +0.05.
+- A trip can't start during hatching, the farewell or the summary.
+- **Quitting mid-trip:** the save holds the bag. On the next start, the bag is unpacked at home.
+
+## Destinations (`src/expedition/destinations.gd`, `dest_*.gd`)
+
+| Place | Unlocked by | Wild species | Critter | Villagers | Special eggs (nest chance per visit) |
+| --- | --- | --- | --- | --- | --- |
+| Whispering Woods | start | fluffle, snootle | bristlepuff | Professor Fern (botanist), Dr. Pemberton (creature researcher) | wildbloom, sunstone (0.30) |
+| Wandering Village | start | moomph | bristlepuff | Mabel (merchant), Grandpa Turnip (elderly gardener), Mr. Curio (collector) | sunstone (0.10) |
+| Mushroom Hollow | Pemberton's "Lost Spectacles" | moomph, fluffle | bristlepuff | Old Morel (mushroom collector) | twilight, wildbloom (0.35) |
+| Crystal Caverns | Curio's "Bits of the Past" | snootle | lumikin | Opaline (egg specialist) | frostborn, celestial, prismatic (0.55) |
+
+- The first visit to a place adds +0.35 to its egg chance.
+- **Discovery spots:**
+  - 3–4 handcrafted spots per place. Each gives a fixed find and stays until found.
+  - 5 random spots, drawn from that place's pool and reshuffled every visit (`RANDOM_SPOTS`).
+- Wildlife each visit: 2–3 wild creatures and 2 critters at the place's wild spots.
+- Rolls are made only by the host, from a per-trip seed. The resulting plan is synced to the guest, so both see the same world.
+
+## Finds (`src/expedition/loot.gd`)
+- 35 items across eight kinds: seeds, ingredients, toys, decor, tools, minerals, lost belongings, artefacts.
+- Rarity weights: common 10, uncommon 4, rare 1.2. "Luck" multiplies the weight by (1 + luck × rarity).
+- Rare finds get a light beacon, a big puff and the `rare_find` fanfare. Common finds get the `discovery` jingle.
+- Everything goes into one **shared bag**. On return it is unpacked to the homestead's collection, and eggs go to the egg shelf.
+
+## Errands (`src/expedition/quests.gd`)
+- 13 errands from 7 villagers, offered one at a time per villager; follow-ups unlock after the first.
+- Objectives: bring an item, bring any item of a kind, or befriend wild creatures.
+- No timers and no failure.
+- Rewards:
+  - 8–20 acorns;
+  - items (seeds, decor, tools);
+  - a special egg (wildbloom, twilight, frostborn or celestial);
+  - a new destination;
+  - breeding notes;
+  - the egg cart may now sell sunstone eggs.
+- Mabel's trade costs 8 / 14 / 26 acorns by item rarity (`TRADE_PRICE`). There is one trade per visit.
+
+## Wildlife (`src/expedition/wild_creature.gd`)
+- **Behaviour:**
+  - A host-side state machine: wander, eat, play, rest and idle.
+  - Re-decides every few seconds; no pathfinding (they wander near home).
+  - Puppets on the guest.
+- **Trust** (0–1):
+  - Starts at 0.2, or more if creatures of that species were befriended in this place before (up to 0.65).
+  - Standing quietly within 3.4 m: +0.01 × (1.2 − shyness) per second.
+  - Gentle greeting: +0.16 × (1.15 − shyness), with a 3 s cooldown per gardener.
+  - Snack (berries, honeycomb, truffles and so on, from the bag): +0.3 × (1.2 − shyness/2).
+  - Petting a friend: +0.02.
+- Approaches gardeners at trust ≥ 0.5. Startles and flees when trust is below 0.32 and a gardener rushes up (speed > 2 m/s).
+- Befriended at trust ≥ 0.8.
+
+## Special eggs (`src/egg/special_eggs.gd`, `shaders/egg.gdshader`)
+
+| Egg | Preferred temperature shift | Comfort exponent | Look | Possible creatures |
+| --- | --- | --- | --- | --- |
+| Sunstone | +4 °C (warm) | 1.0 | golden rays, sparks | fluffle, mossfluff |
+| Twilight | −2 °C | 1.6 (needs the nest and company) | violet, star freckles | snootle, flutternoot |
+| Frostborn | −9 °C (cool) | 1.0 | icy veins, flakes | snootle, flutternoot |
+| Celestial | 0 | 1.3 | pearly, golden constellations | mossfluff, bloomsnoot, flutternoot |
+| Wildbloom | +1 °C | 1.2 | leafy green, blossoms, petals | moomph, bloomsnoot, mossfluff |
+| Prismatic | 0 | 1.0 | iridescent swirl, rainbow | any of the six |
+
+- **Incubation:** speed uses `temperature_factor(T − shift)`, and the comfort factor is `lerp(0.6, 1, comfort^exponent)`.
+- **Look:** every special egg has its own shell pattern and emission, with sparkle particles in both profiles. The OmniLight glow and pulse are High only.
+- **Sound:** a soft hum loop, plus a chime and twirl every 10–18 s.
+- Eggs never reveal their creature: names and hints never mention the species.
+- The egg cart offers a special egg in its last slot with probability 0.6, once errands unlock that kind. Price: the dearest normal egg + 25 acorns.
+- **Egg shelf:** holds dormant eggs, at most 6 shown.
+  - Waking one swaps it with the current egg, which keeps its progress and goes to the shelf.
+  - Waking isn't allowed while a creature is in care.
+  - No loss and no duplication: covered by an automated check.
+
+## Crossbreeding and compatibility (`src/creature/breeding.gd`)
+
+| Parents | Hybrid | Favoured places |
+| --- | --- | --- |
+| Fluffle + Moomph | **Mossfluff** | Mushroom Hollow, Whispering Woods |
+| Moomph + Snootle | **Bloomsnoot** | Whispering Woods, Mushroom Hollow |
+| Fluffle + Snootle | **Flutternoot** | Wandering Village, Crystal Caverns, Whispering Woods |
+| same species | that species | anywhere |
+
+- **Who can breed:** your adult companion (stage ≥ 2) and a befriended wild creature.
+  - The pair must be listed above (or the same species).
+  - The companion's happiness must be ≥ 0.45 and the wild creature's trust ≥ 0.6.
+  - Introduce them with E on the wild creature.
+- **Score** (must reach 0.5):
+  - Base 0.5.
+  - Same personality +0.15. Timid with mischievous −0.15. Playful with lazy −0.05.
+  - +(happiness − 0.5) × 0.4 and +(trust − 0.6) × 0.5.
+  - Favoured place +0.12; elsewhere −0.15.
+  - Warmth preferences more than 0.55 apart: −0.08.
+  - Every refusal explains itself kindly.
+- **Encounter:** the pair play and celebrate, then a **family egg** appears in the bag (one per trip). It records the breeding notes.
+- **Inheritance:**
+  - Tint: blended between the parents.
+  - Pattern and colour: from one parent, or occasionally new spots or stripes.
+  - Glow: 60 % per glowing parent. Horns: 50 % per horned parent.
+  - Personality: 40 % parent A, 40 % parent B, 20 % its own.
+  - Warm or cool preference and favourite food: from a parent.
+- **Surprises:**
+  - 12 % of hybrid pairs give a parent's species instead.
+  - 10 % of eggs carry a rare variation: glimmering, little-horned or tufted.
+- The creature is only revealed at hatching.
+
+## Reunions
+- Chance per trip: 0.22. A released creature (a scrapbook page) can appear if its species lives in that place, or if it is a hybrid.
+- It shows its name and "remembers you!" with trust 0.92, and can be greeted.
+- It counts as befriended, so it can also start a family.
+- Reunions are recorded in the scrapbook.
+
+## Homestead integration (`src/activities/expedition_props.gd`, `exotic_bed.gd`)
+- **Curiosity bed** (beside the garden): sow found seeds there.
+  - Crops: sunroot, glowberry, moonbean, puffcap.
+  - Each grows like a garden bed and feeds the creature like other vegetables.
+- **Curiosity cabinet:**
+  - Fit station improvements from found materials:
+    - Geode nest charm: nest comfort target +0.1.
+    - Amber egg lamp (2 amber): egg nutrition decays ×0.8.
+    - Golden trowel: garden growth ×1.2.
+    - Copper kettle: treats cheer twice as much.
+  - Play with found toys, share treats, and admire displays.
+- **Decor:** found decor appears at 8 fixed spots around the homestead. There is no free placement.
+
+## Scrapbook
+- Sections:
+  - Raised (the M003 pages).
+  - Breeds: 6 species and hybrids plus 2 critters, each with a live portrait.
+  - Special eggs.
+  - Places.
+  - Treasures: all 35 items, by kind.
+  - Encounters & reunions: villagers, wild friends, reunions and a journal of the last 60 moments.
+- Unknown entries show a silhouette, a "?" sticker or a soft clue, never the answer. Switch tabs with the buttons or Up/Down; turn pages with Left/Right.

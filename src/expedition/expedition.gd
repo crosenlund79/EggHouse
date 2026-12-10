@@ -773,7 +773,7 @@ func _refresh_status() -> void:
 		main.hud.set_status_line("expo", "")
 		if main.weather and _weather_hidden:
 			_weather_hidden = false
-			main._on_weather_changed(main.weather.model.kind)
+			main.show_weather_pill()
 		return
 	# the homestead's weather stays at home
 	main.hud.set_status_line("weather", "")

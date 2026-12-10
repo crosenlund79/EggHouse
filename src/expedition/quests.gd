@@ -144,7 +144,8 @@ static func befriended_total(c: Collection, dest: String) -> int:
 		return int(c.befriended.get(dest, 0))
 	var n := 0
 	for d: String in c.befriended:
-		n += int(c.befriended[d])
+		if not d.contains(":"):   # "place:species" keys hold trust memories, not counts
+			n += int(c.befriended[d])
 	return n
 
 

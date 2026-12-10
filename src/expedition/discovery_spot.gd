@@ -69,6 +69,23 @@ func build(hide_kind: String, egg := "", res: AssetResolver = null, low := false
 		"crate":
 			k.add_box(MeshKit.xf_at(Vector3(0, 0.2, 0), 0.3), Vector3(0.45, 0.4, 0.4), Color(0.62, 0.46, 0.28), 0.03)
 			k.add_box(MeshKit.xf_at(Vector3(0, 0.41, 0), 0.3), Vector3(0.48, 0.04, 0.43), Color(0.5, 0.36, 0.22), 0.02)
+		"pool":
+			# a shallow puddle ringed with pebbles; something glints at the bottom
+			var water := Color(0.35, 0.6, 0.72)
+			k.add_blob(MeshKit.xf_at(Vector3(0, 0.015, 0)), Vector3(0.5, 0.02, 0.42), water, 2, 0.0)
+			for i in 9:
+				var a := TAU * i / 9.0 + rng.randf() * 0.3
+				k.add_blob(MeshKit.xf_at(Vector3(cos(a) * 0.52, 0.04, sin(a) * 0.44)), Vector3(0.09, 0.06, 0.08) * rng.randf_range(0.8, 1.3), Color(0.6, 0.58, 0.55).lerp(Color(0.48, 0.5, 0.56), rng.randf()), 1, 0.15, i)
+		"roots":
+			# gnarled roots curling out of the ground
+			for i in 5:
+				var a := TAU * i / 5.0 + rng.randf() * 0.4
+				var from := Vector3(cos(a) * 0.08, 0.32, sin(a) * 0.08)
+				var mid := Vector3(cos(a) * 0.32, 0.16, sin(a) * 0.32)
+				var to := Vector3(cos(a + 0.3) * 0.55, 0.0, sin(a + 0.3) * 0.55)
+				k.add_stick(from, mid, 0.07, 0.05, Color(0.45, 0.32, 0.22), 6)
+				k.add_stick(mid, to, 0.05, 0.02, Color(0.42, 0.3, 0.2), 6)
+			k.add_blob(MeshKit.xf_at(Vector3(0, 0.3, 0)), Vector3(0.14, 0.12, 0.14), Color(0.4, 0.3, 0.2), 1, 0.15)
 		"nest":
 			pass
 		_:
@@ -163,7 +180,7 @@ func _process(delta: float) -> void:
 func label() -> String:
 	if egg_kind != "":
 		return "glowing nest"
-	return {"bush": "rustling bush", "stone": "mossy stone", "mushrooms": "mushroom ring", "reeds": "reeds", "log": "hollow log", "crystal": "crystal cluster", "crate": "old crate"}.get(hide, "pile of leaves")
+	return {"bush": "rustling bush", "stone": "mossy stone", "mushrooms": "mushroom ring", "reeds": "reeds", "log": "hollow log", "crystal": "crystal cluster", "crate": "old crate", "pool": "shimmering pool", "roots": "tangle of roots"}.get(hide, "pile of leaves")
 
 
 func _action(_p: Node) -> String:

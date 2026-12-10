@@ -1,4 +1,4 @@
-# EggHouse — Milestone 003: Better Together
+# EggHouse — Milestone 004: Beyond the Garden
 
 A cozy little game in Godot 4.7. A ridiculously large, mysterious egg lands in a hand-crafted miniature homestead.
 
@@ -8,8 +8,14 @@ A cozy little game in Godot 4.7. A ridiculously large, mysterious egg lands in a
 - **Let it go:** when it is fully grown, ring the bell and wave it off in a hot-air balloon. It gets a page in the scrapbook by the cottage door.
 - **Build up the homestead:** spend the acorns you earn on homestead upgrades and on the next egg at the cart by the gate.
 - **Play together:** a second gardener can join over the local network (LAN).
+- **Go exploring (new in M004):** fly the balloon to four handcrafted places: Whispering Woods, Mushroom Hollow, Crystal Caverns and the Wandering Village.
+  - Meet villagers and run cosy errands.
+  - Search for treasures and seeds in a shared bag, and befriend shy wild animals.
+  - Find glowing special eggs, and bring your grown creature along to start a family with a wild one. Fluffle + Moomph = Mossfluff, Moomph + Snootle = Bloomsnoot, Fluffle + Snootle = Flutternoot.
+  - With luck, meet a creature you once released again.
+  - Back home, the egg shelf, the curiosity cabinet and bed, the decorations and the scrapbook keep it all.
 
-**Windows build:** `deliverables/milestone-003/EggHouse-M003-windows.zip`. Unzip it, then start one of these:
+**Windows build:** `deliverables/milestone-004/EggHouse-M004-windows.zip`. Unzip it, then start one of these:
 
 | Launcher | Renderer |
 | --- | --- |
@@ -20,12 +26,21 @@ A cozy little game in Godot 4.7. A ridiculously large, mysterious egg lands in a
 | `EggHouse.exe` | Your saved choice from Settings |
 
 **More:**
-- **Report, LAN and playtest instructions:** [`deliverables/milestone-003/REPORT.md`](deliverables/milestone-003/REPORT.md)
-- **Screenshots:** `deliverables/milestone-003/screenshots/`
-- **Design decisions and provisional balancing:** [`docs/BALANCE.md`](docs/BALANCE.md)
-- **Earlier milestones:** `deliverables/milestone-002/`, `deliverables/pilot-001/`
+- **Report, expedition, LAN and playtest instructions:** [`deliverables/milestone-004/REPORT.md`](deliverables/milestone-004/REPORT.md)
+- **Screenshots:** `deliverables/milestone-004/screenshots/`
+- **Design decisions, provisional balancing and the breeding compatibility table:** [`docs/BALANCE.md`](docs/BALANCE.md)
+- **Earlier milestones:** `deliverables/milestone-003/`, `deliverables/milestone-002/`, `deliverables/pilot-001/`
 
-![Overview](deliverables/milestone-003/screenshots/01_homestead_upgraded.jpg)
+![Whispering Woods](deliverables/milestone-004/screenshots/dest_woods_wide.jpg)
+
+## Expeditions
+
+1. **Leave:** walk to the **balloon station** by the greenhouse and press **E**, or press **M** anywhere at home.
+2. **Choose:** pick a place on the map. Unexplored places show as mysteries with a hint. Press **C** (or tick the box) to bring your grown creature along. Both gardeners fly together.
+3. **Explore:** look for glints. **E** searches, talks to villagers and greets animals. Slow, quiet approaches and snacks make shy animals trust you. **B** opens the shared bag and errands.
+4. **Come home:** press **E** at the balloon, or **G** twice anywhere. Everything in the bag is unpacked. Eggs rest on the **egg shelf** by the cottage until you wake one, and only when no creature is in care.
+
+The homestead is paused while you're away: no needs drop and nothing cools down.
 
 ## Play together (LAN)
 
@@ -48,8 +63,14 @@ Start `EggHouse (Playtest).bat`, or add `-- --dev` to any command line.
   - finish incubation, grow the creature, fill or empty needs and teach skills;
   - choose the next species, refill the homestead, recover tools, +50 acorns;
   - unlock or reset upgrades, pick the weather.
+- **Expedition tools (F3 → Expeditions):**
+  - unlock every place and fly straight there, or fly home;
+  - refresh finds, add items and seeds, complete or reset errands;
+  - put any special egg (or a hybrid family egg) on the shelf;
+  - spawn a wild fluffle, snootle or moomph beside you, trigger breeding, and pick the hybrid of the next family egg;
+  - force a reunion.
 - **In LAN play:** only the host controls the speed; the guest sees the badge.
-- **Command line:** `-- --speed=10` starts at 10×; `-- --weather=rain` pins the weather (`sun`, `overcast`, `rain`, `frost`, `fog`, `wind`).
+- **Command line:** `-- --speed=10` starts at 10×; `-- --weather=rain` pins the weather (`sun`, `overcast`, `rain`, `frost`, `fog`, `wind`); `-- --dest=caverns` flies straight to a place (`woods`, `hollow`, `caverns`, `village`).
 
 ## Run from source
 
@@ -80,6 +101,7 @@ Everything works keyboard-only. The mouse is optional (drag to orbit, wheel to z
 | Pet the creature / listen to the egg | F / Space |
 | Commands: Come / Stay / Bed | 1 / 2 / 3 |
 | Call the egg back | R |
+| Expedition map / bag & errands / fly home | M / B / G G |
 | Rotate camera | , and . (or right/middle-drag) |
 | Tilt camera | PgUp / PgDn |
 | Zoom | Z X / + − (or mouse wheel) |
@@ -98,8 +120,8 @@ Everything works keyboard-only. The mouse is optional (drag to orbit, wheel to z
 | `src/settings/` | Settings persistence, graphics profiles, launch guard |
 | `src/world/` | Procedural diorama |
 | `src/egg/`, `src/incubation/`, `src/temperature/` | Egg body and reactions; pure incubation and temperature models |
-| `src/creature/` | Procedural species models, needs, mind (traits and skills), behaviour, nav grid |
-| `src/activities/` | Homestead stations: garden plots, well, kitchen, bowl, trough, droppings, bedding, knockable props; egg cart, pantry, upgrade props and playground toys |
+| `src/creature/` | Procedural species models (including hybrids and inherited looks), needs, mind (traits and skills), behaviour, breeding rules, nav grid |
+| `src/activities/` | Homestead stations: garden plots, well, kitchen, bowl, trough, droppings, bedding, knockable props; egg cart, pantry, upgrade props and playground toys; balloon station, egg shelf, curiosity cabinet and bed |
 | `src/interaction/` | Interactables, pickups, held items, per-player focus and prompts |
 | `src/lifecycle/` | Phases egg → hatching → creature → farewell → summary; the balloon |
 | `src/progress/` | Upbringing score; keeper points, ranks and album |
@@ -108,8 +130,9 @@ Everything works keyboard-only. The mouse is optional (drag to orbit, wheel to z
 | `src/net/` | LAN: session and discovery, host-authoritative state sync, guest gardener |
 | `src/weather/` | Pure weather model plus its look, sound and station effects |
 | `src/recovery/` | Fall detection, tumble and parachute return |
+| `src/expedition/` | Expeditions: destinations and their terrain, look and builders, discoveries, finds, errands, villagers, wildlife, companion, shared collection |
 | `src/player/`, `src/camera/` | Gardener and orbit camera |
-| `src/ui/` | HUD, need icons, main menu (settings, LAN), summary, upgrade board, scrapbook, dev panel |
+| `src/ui/` | HUD, need icons, main menu (settings, LAN), summary, upgrade board, scrapbook, world map, bag, egg shelf, travel curtain, dev panel |
 | `src/audio/` | Soundscape |
 | `src/assets/` | `AssetResolver`: `custom/` overrides over `template_` defaults |
 | `src/dev/` | Screenshot tour and bots (command-line only) |
