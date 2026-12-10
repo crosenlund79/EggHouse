@@ -62,7 +62,7 @@ func _ready() -> void:
 			dev_enabled = true
 		if a.begins_with("--speed="):
 			Balance.time_scale = clampf(float(a.trim_prefix("--speed=")), 0.0, 20.0)
-		if a.begins_with("--shots") or a.begins_with("--autoplay") or a.begins_with("--lifecycle") or a.begins_with("--view"):
+		if a.begins_with("--shots") or a.begins_with("--autoplay") or a.begins_with("--lifecycle") or a.begins_with("--view") or a.begins_with("--expobot"):
 			scripted_run = true
 		if scripted_run or a.begins_with("--netbot") or a.begins_with("--savetest"):
 			bot_run = true
@@ -162,6 +162,8 @@ func _ready() -> void:
 	add_child(props)
 	props.build(expo, life, resolver, fader)
 	homestead.cart.special_kinds = expo.collection.cart_special
+	life.hatched.connect(func(sp: String, _kind: String, _genes: Dictionary) -> void:
+		expo.collection.see_species(sp, "hatched"))
 	weather = Weather.new()
 	add_child(weather)
 	weather.life = life
@@ -180,6 +182,7 @@ func _ready() -> void:
 	_on_speed_changed()
 	scrapbook = Scrapbook.new()
 	scrapbook.resolver = resolver
+	scrapbook.collection = expo.collection
 	add_child(scrapbook)
 	scrapbook.build(life)
 	scrapbook.rename_requested.connect(func(nm: String) -> void:
@@ -252,6 +255,11 @@ func _ready() -> void:
 	if dev:
 		add_child(dev)
 	for a in args:
+		if a.begins_with("--expobot"):
+			var eb := ExpoBot.new()
+			eb.main = self
+			eb.shots_dir = a.trim_prefix("--expobot").trim_prefix("=")
+			add_child(eb)
 		if a.begins_with("--lifecycle"):
 			var bot := LifecycleBot.new()
 			bot.main = self
@@ -283,9 +291,18 @@ func _ready() -> void:
 		menu.open()
 		if GameSettings.fell_back:
 			hud.toast("Started in Low graphics because High did not start last time. See Settings.", 6.0)
+	for a in args:
+		if a.begins_with("--dest=") and not Net.is_client():
+			_dev_travel_later.call_deferred(a.trim_prefix("--dest="))
 	if Net.pending_message != "":
 		hud.toast(Net.pending_message, 6.0)
 		Net.pending_message = ""
+
+
+## Dev / screenshots: `-- --dest=woods` flies straight to a destination.
+func _dev_travel_later(d: String) -> void:
+	await get_tree().create_timer(1.0).timeout
+	expo.dev_travel(d)
 
 
 func _build_nav() -> void:

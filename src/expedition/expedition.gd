@@ -40,6 +40,7 @@ var curtain: TravelCurtain
 var home_landing := Vector3.INF
 ## Dev/playtest overrides (DevTools): force a reunion, choose a hybrid.
 var force_reunion := false
+var _weather_hidden := false
 var force_child := ""
 var _look := {}
 var _hidden: Array = []
@@ -284,7 +285,7 @@ func _populate() -> void:
 		NetSync.reg(wc, "x%dw%d" % [visit, i], true)
 		if Net.is_client():
 			NetSync.instance.make_puppet(wc)
-		elif not bool(w["crit"]):
+		else:
 			collection.see_species(str(w["sp"]))
 		wilds.append(wc)
 	var comp: Dictionary = plan.get("comp", {})
@@ -682,9 +683,7 @@ func net_family_egg(pos: Vector3, col: Color) -> void:
 		world.add_child(s)
 		s.build("nest", "", main.resolver, true)
 		s.reveal(true, col)
-		get_tree().create_timer(6.0).timeout.connect(func() -> void:
-			if is_instance_valid(s):
-				s.queue_free())
+		get_tree().create_timer(6.0).timeout.connect(s.queue_free)
 	NetSync.fx(self, "net_family_egg", [pos, col])
 
 
@@ -749,7 +748,7 @@ func _start_ambience() -> void:
 
 const ONE_SHOTS := {
 	"woods": ["amb_bird", "amb_leaves"], "hollow": ["amb_chime", "amb_bloop"],
-	"caverns": ["amb_drip", "amb_echo"], "village": ["amb_village", "amb_bird"],
+	"caverns": ["amb_drip", "amb_echo"], "village": ["amb_village_bits", "amb_bird"],
 }
 
 
@@ -772,7 +771,13 @@ func _process(delta: float) -> void:
 func _refresh_status() -> void:
 	if dest == "":
 		main.hud.set_status_line("expo", "")
+		if main.weather and _weather_hidden:
+			_weather_hidden = false
+			main._on_weather_changed(main.weather.model.kind)
 		return
+	# the homestead's weather stays at home
+	main.hud.set_status_line("weather", "")
+	_weather_hidden = true
 	var n := collection.bag_size()
 	main.hud.set_status_line("expo", "🎈 %s  ·  bag: %d  ·  B bag · G G fly home" % [Destinations.display_name(dest), n], Color(0.3, 0.32, 0.2), Color(0.93, 0.97, 0.88, 0.9))
 
@@ -826,6 +831,52 @@ func dev_unlock_all() -> void:
 	for id: String in Destinations.IDS:
 		collection.unlock(id)
 	_changed()
+
+
+## Unlock everything and fly straight to a destination (dev / --dest=).
+func dev_travel(d: String, bring := true) -> void:
+	dev_unlock_all()
+	if dest != "":
+		_go_home()
+	begin_travel(d, bring and companion_info().size() > 0)
+
+
+## A special (or bred hybrid) egg appears on the storage shelf at home.
+func dev_spawn_egg(kind: String, hybrid := "") -> void:
+	var rec := SpecialEggs.make(kind, _rng, "a dev gift")
+	if hybrid != "":
+		rec["species"] = hybrid
+		rec["from"] = "a dev family egg"
+	if dest != "":
+		collection.bag_eggs.append(rec)
+	else:
+		collection.eggs.append(rec)
+	collection.eggs_found[kind] = int(collection.eggs_found.get(kind, 0)) + 1
+	main.notify("%s placed %s." % [SpecialEggs.display_name(kind), "in the bag" if dest != "" else "on the egg shelf"], 3.0)
+	_changed()
+
+
+func dev_cycle_child() -> String:
+	var opts := [""] + Species.HYBRID_IDS + Species.IDS
+	force_child = opts[(opts.find(force_child) + 1) % opts.size()]
+	return force_child
+
+
+func dev_force_reunion() -> void:
+	if main.scrapbook == null or main.scrapbook.entries.is_empty():
+		main.notify("No released creatures in the scrapbook yet. Say farewell to one first.", 4.0)
+		return
+	force_reunion = true
+	if dest != "" and not Net.is_client():
+		_make_plan()
+		dev_refresh_keep_plan()
+	else:
+		main.notify("The next expedition will bring a reunion.", 3.0)
+
+
+func dev_refresh_keep_plan() -> void:
+	var p := plan.duplicate(true)
+	_arrive(dest, trip_seed, visit, p)
 
 
 func dev_refresh() -> void:

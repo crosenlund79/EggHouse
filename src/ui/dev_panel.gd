@@ -108,6 +108,7 @@ func build(lc: LifeCycle, main_node: Node) -> void:
 	for k: String in WeatherModel.KINDS:
 		_btn(row, k.substr(0, 4), func() -> void: main.weather.set_weather(k, true))
 	_btn(_box, "Weather: back to automatic", func() -> void: main.weather.model.locked = false)
+	_expedition_tools()
 	_btn(_box, "New egg now (skips the creature)", func() -> void:
 		if life.creature:
 			life.creature.queue_free()
@@ -118,6 +119,45 @@ func build(lc: LifeCycle, main_node: Node) -> void:
 			life.egg = null
 		life.phase = "summary"
 		life.request_new_egg())
+
+
+## M004: expeditions, special eggs, wildlife, breeding and reunions.
+func _expedition_tools() -> void:
+	var expo: Expedition = main.expo
+	_lbl("Expeditions", 12, Color(1, 0.9, 0.7))
+	var row := _row()
+	_btn(row, "Unlock all places", func() -> void: expo.dev_unlock_all())
+	_btn(row, "Fly home", func() -> void: expo.begin_return())
+	row = _row()
+	for d: String in Destinations.IDS:
+		_btn(row, d.capitalize(), func() -> void: expo.dev_travel(d))
+	row = _row()
+	_btn(row, "Refresh finds", func() -> void: expo.dev_refresh())
+	_btn(row, "Add items+seeds", func() -> void: expo.dev_add_items())
+	row = _row()
+	_btn(row, "Complete errands", func() -> void: expo.dev_complete_quests())
+	_btn(row, "Reset errands", func() -> void: expo.dev_reset_quests())
+	_lbl("Special egg to shelf/bag", 11, Color(0.9, 0.85, 0.8))
+	row = _row()
+	for i in SpecialEggs.IDS.size():
+		if i == 3:
+			row = _row()
+		var k: String = SpecialEggs.IDS[i]
+		_btn(row, k.substr(0, 5), func() -> void: expo.dev_spawn_egg(k))
+	_lbl("Wildlife and breeding (while away)", 11, Color(0.9, 0.85, 0.8))
+	row = _row()
+	for sp: String in Species.IDS:
+		_btn(row, "+" + sp, func() -> void: expo.dev_spawn_wild(sp))
+	row = _row()
+	var child_btn := _btn(row, "Hybrid: natural", Callable())
+	child_btn.pressed.connect(func() -> void:
+		var c := expo.dev_cycle_child()
+		child_btn.text = "Hybrid: %s" % (c if c != "" else "natural"))
+	_btn(row, "Trigger breeding", func() -> void: expo.dev_trigger_breeding())
+	_btn(_box, "Force a reunion", func() -> void: expo.dev_force_reunion())
+	row = _row()
+	for h: String in Species.HYBRID_IDS:
+		_btn(row, "egg:" + h.substr(0, 6), func() -> void: expo.dev_spawn_egg("wildbloom", h))
 
 
 func _lbl(t: String, size: int, col: Color) -> Label:
@@ -141,7 +181,8 @@ func _btn(parent: Control, t: String, cb: Callable) -> Button:
 	b.text = t
 	b.add_theme_font_size_override("font_size", 12)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.pressed.connect(cb)
+	if cb.is_valid():
+		b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
 
