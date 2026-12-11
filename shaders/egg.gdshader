@@ -16,6 +16,7 @@ uniform vec3 special_col : source_color = vec3(1.0, 0.8, 0.4);
 uniform float special_amt : hint_range(0.0, 1.0) = 0.0;
 uniform int special_pattern = 0;   // 1 sun rays, 2 dusk stars, 3 frost veins, 4 constellation, 5 vines, 6 prism swirl
 uniform float iridescence : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 special_base : source_color = vec3(1.0);  // a special egg's own shell colour
 varying vec3 lpos;
 varying vec3 wnormal;
 
@@ -74,6 +75,9 @@ void fragment() {
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
 	float smask = 0.0;
 	if (special_amt > 0.001) {
+		// the kind's own shell colour replaces most of the ordinary speckles
+		float lum = dot(base, vec3(0.3, 0.55, 0.15));
+		base = mix(base, special_base * (0.85 + 0.2 * lum), 0.9 * special_amt);
 		float ax = UV.x * 6.2831853;
 		if (special_pattern == 1) {
 			// sunstone: warm rays fanning from the crown
@@ -108,7 +112,7 @@ void fragment() {
 			float sw = fract(UV.y * 2.0 + UV.x + TIME * 0.04);
 			smask = 0.35 + 0.35 * sin(sw * 6.2831853 * 2.0);
 		}
-		base = mix(base, special_col, smask * 0.6 * special_amt);
+		base = mix(base, special_col, smask * 0.75 * special_amt);
 		if (iridescence > 0.001) {
 			base = mix(base, hue_rotate(base * 1.1, fres * 0.8 + UV.y * 0.6 + TIME * 0.03), iridescence * 0.7);
 		}
@@ -131,7 +135,7 @@ void fragment() {
 	vec3 warm_glow = vec3(1.0, 0.42, 0.12) * warmth * (0.3 + fres * 1.6);
 	vec3 life = inner_color * pulse * (0.12 + fres * 0.6);
 	float breathe = 0.65 + 0.35 * sin(TIME * 1.7);
-	vec3 special_glow = special_col * smask * special_amt * breathe * 1.4 + special_col * fres * special_amt * 0.35;
+	vec3 special_glow = special_col * smask * special_amt * breathe * 1.4 + special_col * fres * special_amt * 0.2;
 	EMISSION = special_glow + warm_glow + life + vec3(0.8, 0.9, 1.0) * sparkle * 1.5 + vec3(1.0, 0.82, 0.45) * crack_line * (0.15 + crack_glow * 4.0);
 	SSS_STRENGTH = 0.25;
 	RIM = 0.25;

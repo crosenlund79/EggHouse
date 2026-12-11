@@ -15,6 +15,7 @@ var main: Node
 var shots_dir := ""
 var _checks := []
 var _t0 := 0
+var _marker: Node3D
 
 
 func _ready() -> void:
@@ -71,9 +72,11 @@ func _col() -> Collection:
 
 func _view(target: Vector3, dist: float, yaw_deg: float, pitch_deg: float) -> void:
 	var cam: OrbitCamera = main.cam
+	_drop_marker()
 	var marker := Node3D.new()
 	main.add_child(marker)
 	marker.global_position = target
+	_marker = marker
 	cam.follow = marker
 	cam.secondary = null
 	cam.distance = dist
@@ -81,11 +84,19 @@ func _view(target: Vector3, dist: float, yaw_deg: float, pitch_deg: float) -> vo
 	cam.pitch = deg_to_rad(pitch_deg)
 	cam.snap()
 	await _wait(0.4)
-	marker.queue_free.call_deferred()
+
+
+## The camera keeps looking at the last view's marker until the next view
+## or until it follows the gardener again.
+func _drop_marker() -> void:
+	if _marker and is_instance_valid(_marker):
+		_marker.queue_free()
+	_marker = null
 
 
 func _follow_player() -> void:
 	var cam: OrbitCamera = main.cam
+	_drop_marker()
 	cam.follow = _pl()
 	cam.distance = 14.0
 	cam.pitch = deg_to_rad(42.0)
@@ -204,8 +215,11 @@ func _trip(d: String, bring: bool) -> void:
 		await _wait(0.6)
 	_check("errand offered by a local (%s)" % d, expo.npcs.is_empty() or _active_or_done() > 0)
 	if not expo.npcs.is_empty():
-		await _use(expo.npcs.values()[0], "Talk")
+		var npc: Npc = expo.npcs.values()[0]
+		await _use(npc, "Talk")
+		await _view(npc.global_position + Vector3(0, 1.0, 0), 7.0, 20.0, 40.0)
 		await _shot("npc_%s.png" % d)
+		_follow_player()
 	# discoveries
 	var before := _col().bag_size()
 	var searched := 0
@@ -355,7 +369,7 @@ func _shelf_and_hatch() -> void:
 	_check("scrapbook knows the hatched breed", str(_col().species_seen.get(c.species_id if c else "", "")) == "hatched")
 	if c:
 		await _wait(2.0)
-		await _view(c.global_position + Vector3(0, 0.4, 0), 5.0, 15.0, 22.0)
+		await _view(c.global_position - Vector3(0, 0.3, 0), 4.6, 60.0, 22.0)
 		await _shot("hybrid_hatched_%s.png" % c.species_id)
 		_follow_player()
 
@@ -372,7 +386,12 @@ func _egg_gallery() -> void:
 		await _wait(1.2)
 		_check("%s egg woken from the shelf" % k, life.egg != null and life.egg.special == k and _col().eggs.size() + 1 == total)
 		if shots_dir != "" and life.egg:
-			await _view(life.egg.global_position + Vector3(0, 0.6, 0), 4.2, -10.0, 18.0)
+			# staged on the open plaza for the picture (the wake-up spot is by the fence)
+			life.egg.global_position = Vector3(1.0, DioramaLayout.height_at(1.0, 1.2) + Egg.RADIUS + 0.02, 1.2)
+			life.egg.linear_velocity = Vector3.ZERO
+			life.egg.angular_velocity = Vector3.ZERO
+			await _wait(0.5)
+			await _view(life.egg.global_position - Vector3(0, 0.35, 0), 5.8, 0.0, 16.0)
 			await _wait(0.8)
 			await _shot("egg_%s.png" % k)
 	_follow_player()
@@ -386,7 +405,7 @@ func _breeds_lineup() -> void:
 	var root := Node3D.new()
 	main.add_child(root)
 	var ids: Array = Species.all_ids()
-	var base := Vector3(-2.0, 0, 6.5)
+	var base := Vector3(1.0, 0, 0.6)  # the plaza
 	for i in ids.size():
 		var m := CreatureModel.new()
 		root.add_child(m)
@@ -395,6 +414,7 @@ func _breeds_lineup() -> void:
 		m.pose = "happy"
 		m.mood = 0.9
 		m.position = base + Vector3((i - 2.5) * 1.6, 0.0, 0.0)
+		m.position.y = DioramaLayout.height_at(m.position.x, m.position.z)
 		m.rotation.y = deg_to_rad(10.0)
 	GraphicsProfile.apply_subtree(root)
 	await _view(base + Vector3(0, 0.6, 0), 9.0, 0.0, 14.0)

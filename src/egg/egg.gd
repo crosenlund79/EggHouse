@@ -161,6 +161,8 @@ func set_special(kind: String, g: Dictionary) -> void:
 		pat = {"stripes": 1, "stars": 2, "spots": 5, "swirl": 6}.get(str(genes.get("pattern", "")), 5)
 		if col.a <= 0.0:
 			col = Color(1.0, 0.85, 0.7)
+	var sb: Color = info.get("base", Color(1.0, 0.85, 0.7) if kind == "bred" else Color(1, 1, 1))
+	_mat.set_shader_parameter("special_base", Vector3(sb.r, sb.g, sb.b))
 	_mat.set_shader_parameter("special_col", Vector3(col.r, col.g, col.b))
 	_mat.set_shader_parameter("special_amt", 0.55 if kind == "bred" else 1.0)
 	_mat.set_shader_parameter("special_pattern", pat)
