@@ -15,14 +15,16 @@ Built on Milestone 003 on branch `claude/busy-hamilton-j8vykd`. Everything from 
   | `EggHouse (Playtest).bat` | High + developer panel (F3, now with an **Expeditions** section) + speed keys (F5/F6) |
   | `EggHouse (Low, dev tools).bat` | Low + the same tools |
 
-- **Screenshots:** `screenshots/` (High unless the name ends in `_low`)
-  - `dest_*`: the four places, wide and from the gardener's view.
-  - `find_*`, `npc_*`, `wild_*`, `critter_*`: discoveries, villagers, animals.
-  - `egg_*`: the six special eggs.
-  - `breeds_lineup`, `hybrid_hatched_*`: all six breeds side by side, and a hybrid hatched from a family egg.
+- **Screenshots:** `screenshots/` (47 images; High unless the name ends in `_low`)
+  - `dest_*_wide`, `dest_*`: the four places from above and from the gardener's view.
+  - `npc_*`, `find_*`: one villager and one discovery in each place.
+  - `wild_*`, `critter_*`: wildlife and the two critters.
+  - `egg_*`: the six special eggs. `special_eggs_low`: the same six on Low.
+  - `breeds_lineup`: all six breeds, the three hybrids included. `hybrid_hatched_mossfluff`: a hybrid hatched from a family egg.
   - `breeding_encounter`, `reunion`: a family-to-be, and a released creature met again.
-  - `home_*`: the balloon station, egg shelf and curiosity cabinet, and the curiosity bed.
+  - `home_*`: the balloon station, the egg shelf with the curiosity cabinet, and the curiosity bed.
   - `world_map`, `bag_errands`, `egg_shelf_panel`, `scrapbook_*`: the new panels and scrapbook sections.
+  - Low: the four `dest_*_wide_low`, plus `breeds_lineup_low` and `hybrid_hatched_mossfluff_low`.
 - **Design notes, provisional balance and the full compatibility table:** `docs/BALANCE.md`, section "Milestone 004".
 - **Prioritised playtest checklist:** `tests/README.md`, "Milestone 004".
 
@@ -63,7 +65,7 @@ Built on Milestone 003 on branch `claude/busy-hamilton-j8vykd`. Everything from 
    - They wander, eat, play, rest, notice you and approach when they trust you. Shy ones flee if you rush them and warm up if you stand quietly, greet them or offer a snack.
    - Befriended animals can be petted. No combat or hunting.
 6. **Special eggs:** Sunstone, Twilight, Frostborn, Celestial, Wildbloom and Prismatic.
-   - Each has its own shell pattern (rays, star freckles, frost veins, constellations, blossoms, an iridescent swirl), glow and sparkles, a hum, and a periodic chime-and-twirl.
+   - Each has its own shell colour and pattern (rays, star freckles, frost veins, constellations, blossoms, an iridescent swirl), glow and sparkles, a hum, and a periodic chime-and-twirl.
    - Each has its own incubation needs (warmer, cooler, or extra nest comfort).
    - Eggs never reveal their creature. They come from glowing nests in places, from errands, and from the egg cart.
 7. **Egg storage:**
@@ -124,13 +126,13 @@ Critters (bristlepuff, lumikin) don't breed.
 
 | Check | Result |
 | --- | --- |
-| Unit and integration tests (`tests/run_tests.gd`) | VALIDATION_UNIT |
-| Expedition bot, headless (`--expobot`): travel to all four places, homestead pause, villagers and errands, every spot searched into the bag, wildlife moving, trust, breeding → family egg → hybrid, reunion, return and unpack, shelf swap without loss, hybrid hatching with genes, six special eggs, panels | VALIDATION_EXPO |
-| Expedition bot with screenshots, High (Forward+, software Vulkan) | VALIDATION_HI |
-| Expedition bot with screenshots, Low (Compatibility) | VALIDATION_LOW |
-| LAN bots (host, guest, rejoining guest) with a co-op expedition | VALIDATION_LAN |
-| Save bot: expedition state plus a mid-trip save, quit and verify | VALIDATION_SAVE |
-| Earlier bots: autoplay, lifecycle | VALIDATION_OLD |
+| Unit and integration tests (`tests/run_tests.gd`) | **Pass:** 70 passed, 0 failed (58 earlier + 12 new in `test_expedition.gd`). |
+| Expedition bot, headless (`--expobot`): travel to all four places, homestead pause, villagers and errands, every spot searched into the bag, wildlife moving, trust, breeding → family egg → hybrid, reunion, return and unpack, shelf swap without loss, hybrid hatching with genes, six special eggs, panels | **Pass:** 75/75 checks (141 s). |
+| Expedition bot with screenshots, High (Forward+, software Vulkan) | **Pass:** 75/75. Screenshots reviewed. |
+| Expedition bot with screenshots, Low (Compatibility) | **Pass:** 75/75. Screenshots reviewed. The special eggs stay distinct without glow lights. One earlier Low run failed "animals wander" in the village (0 of 3 moved in a single 7 s sample), so the check now watches for up to 15 s. |
+| LAN bots (host, guest, rejoining guest) with a co-op expedition | **Pass:** host 19/19, guest 22/22 (travel request, independent search, shared bag and discoveries, return), rejoining guest 5/5. |
+| Save bot: expedition state plus a mid-trip save, quit and verify | **Pass:** write, then verify 20/20 (unlocks, errands, wildlife trust, shelf eggs, reunions; a mid-trip save ends at home with the bag unpacked). |
+| Earlier bots: autoplay, lifecycle | **Lifecycle:** pass, 29/29 checks (a full egg-to-farewell cycle).<br>**Autoplay:** intermittent 8/11. The egg wedges on the nest rim on the way to the ice chute. This is pre-existing: the M003 commit fails the same way in 2 of 3 runs (`docs/BACKLOG.md`). |
 
 **Not validated:**
 - Real Windows hardware: the exe was cross-exported on Linux and not run on Windows.

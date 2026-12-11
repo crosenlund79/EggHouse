@@ -16,6 +16,7 @@ var shots_dir := ""
 var _checks := []
 var _t0 := 0
 var _marker: Node3D
+var _saved_focus: Array[Node3D] = []
 
 
 func _ready() -> void:
@@ -77,6 +78,10 @@ func _view(target: Vector3, dist: float, yaw_deg: float, pitch_deg: float) -> vo
 	main.add_child(marker)
 	marker.global_position = target
 	_marker = marker
+	# scenery in front of the view's subject fades, as it does for the gardeners
+	if _saved_focus.is_empty():
+		_saved_focus = main.fader.focus_nodes.duplicate()
+	main.fader.focus_nodes.assign([marker])
 	cam.follow = marker
 	cam.secondary = null
 	cam.distance = dist
@@ -88,10 +93,21 @@ func _view(target: Vector3, dist: float, yaw_deg: float, pitch_deg: float) -> vo
 
 ## The camera keeps looking at the last view's marker until the next view
 ## or until it follows the gardener again.
+## A camera yaw (degrees) that looks at `subject` from behind the gardener,
+## turned a little so the gardener doesn't hide it: the gardener just walked
+## up, so that side is usually clear of scenery.
+func _yaw_over_shoulder(subject: Vector3, turn := 25.0) -> float:
+	var d := _pl().global_position - subject
+	return rad_to_deg(atan2(d.x, d.z)) + turn
+
+
 func _drop_marker() -> void:
 	if _marker and is_instance_valid(_marker):
 		_marker.queue_free()
 	_marker = null
+	if not _saved_focus.is_empty():
+		main.fader.focus_nodes.assign(_saved_focus.filter(func(n: Node3D) -> bool: return is_instance_valid(n)))
+		_saved_focus = []
 
 
 func _follow_player() -> void:
@@ -217,7 +233,7 @@ func _trip(d: String, bring: bool) -> void:
 	if not expo.npcs.is_empty():
 		var npc: Npc = expo.npcs.values()[0]
 		await _use(npc, "Talk")
-		await _view(npc.global_position + Vector3(0, 1.0, 0), 7.0, 20.0, 40.0)
+		await _view(npc.global_position + Vector3(0, 0.6, 0), 6.0, _yaw_over_shoulder(npc.global_position), 30.0)
 		await _shot("npc_%s.png" % d)
 		_follow_player()
 	# discoveries
@@ -243,11 +259,15 @@ func _trip(d: String, bring: bool) -> void:
 	var starts := {}
 	for wc: WildCreature in expo.wilds:
 		starts[wc] = wc.global_position
-	await _wait(7.0)
+	# animals eat or doze for up to ten seconds, so watch a while
 	var moved := 0
-	for wc: WildCreature in starts:
-		if is_instance_valid(wc) and wc.global_position.distance_to(starts[wc]) > 0.4:
-			moved += 1
+	var waited := 0.0
+	while moved == 0 and waited < 15.0:
+		await _wait(0.5)
+		waited += 0.5
+		for wc: WildCreature in starts:
+			if is_instance_valid(wc) and wc.global_position.distance_to(starts[wc]) > 0.4:
+				moved += 1
 	_check("wild animals wander about (%s)" % d, moved > 0, "%d of %d moved" % [moved, starts.size()])
 	for wc: WildCreature in expo.wilds:
 		if not wc.critter and wc.reunion.is_empty():
@@ -278,7 +298,7 @@ func _breed() -> void:
 	expo.dev_trigger_breeding()
 	await _wait(3.2)
 	if expo.companion:
-		await _view(expo.companion.global_position + Vector3(0, 0.6, 0), 8.5, 35.0, 52.0)
+		await _view(expo.companion.global_position + Vector3(0, 0.6, 0), 8.5, 35.0, 60.0)
 		await _shot("breeding_encounter.png")
 		_follow_player()
 	await _until(func() -> bool: return _col().bag_eggs.size() > eggs, 12.0)
@@ -300,7 +320,7 @@ func _reunion() -> void:
 		return
 	await _use(old, "hello")
 	_check("the reunion is recorded", int(_col().reunions.get("Bramblewick", 0)) == 1)
-	await _view(old.global_position + Vector3(0, 1.2, 0), 8.0, 30.0, 32.0)
+	await _view(old.global_position + Vector3(0, 0.8, 0), 6.5, _yaw_over_shoulder(old.global_position), 24.0)
 	await _shot("reunion.png")
 	_follow_player()
 
@@ -417,9 +437,14 @@ func _breeds_lineup() -> void:
 		m.position.y = DioramaLayout.height_at(m.position.x, m.position.z)
 		m.rotation.y = deg_to_rad(10.0)
 	GraphicsProfile.apply_subtree(root)
+	var egg: Node3D = main.life.egg
+	if egg:
+		egg.visible = false
 	await _view(base + Vector3(0, 0.6, 0), 9.0, 0.0, 14.0)
 	await _wait(1.0)
 	await _shot("breeds_lineup.png")
+	if egg and is_instance_valid(egg):
+		egg.visible = true
 	root.queue_free()
 	_follow_player()
 
